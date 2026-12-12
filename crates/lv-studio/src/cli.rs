@@ -13,11 +13,12 @@ LV Studio — visual UI designer for LVGL
 USAGE:
     lv-studio [PROJECT.lvstudio]            open the editor
     lv-studio mcp [PROJECT] [--http PORT]   run the MCP server for AI agents (stdio)
-    lv-studio export PROJECT [-o DIR]       generate LVGL C code
+    lv-studio export PROJECT [-o DIR] [--language c|micropython|circuitpython|esphome] [--lvgl-version 9.x]
+                                            generate LVGL C code, MicroPython (lv_micropython), CircuitPython or an ESPHome package
     lv-studio render PROJECT [--screen NAME] [--scale N] [-o FILE.png]
     lv-studio validate PROJECT              check a project for problems
     lv-studio new NAME [--size WxH] [--template blank|hello|thermostat|printer] [--board ID] [-o FILE]
-    lv-studio starter PROJECT --framework espidf|arduino [--board ID | --hw FILE.json] [-o PARENT_DIR]
+    lv-studio starter PROJECT --framework espidf|arduino|micropython|circuitpython [--board ID | --hw FILE.json] [-o PARENT_DIR]
                                             create an ESP-IDF / Arduino project for a board, with the UI exported into it
     lv-studio boards [--hw ID]              list the display boards and parts (or print a board's / microcontroller's hardware description as JSON)
 
@@ -125,8 +126,20 @@ fn cmd_mcp(mut args: Vec<String>) -> Result<i32, String> {
 
 fn cmd_export(mut args: Vec<String>) -> Result<i32, String> {
     let out = take_opt(&mut args, &["-o", "--out"]);
-    let path = args.first().ok_or("usage: lv-studio export PROJECT [-o DIR]")?;
-    let s = load(path)?;
+    let language = take_opt(&mut args, &["--language", "-l"]);
+    let lvgl_version = take_opt(&mut args, &["--lvgl-version"]);
+    let path = args.first().ok_or("usage: lv-studio export PROJECT [-o DIR] [--language c|micropython|circuitpython|esphome] [--lvgl-version 9.x]")?;
+    let mut s = load(path)?;
+    if let Some(l) = language {
+        if !lvs_core::LANGUAGES.iter().any(|(id, _)| *id == l) {
+            return Err(format!("unknown language `{l}`, use one of: {}", lvs_core::LANGUAGES.iter().map(|(id, _)| *id).collect::<Vec<_>>().join(", ")));
+        }
+        s.project.export.set_language(&l);
+    }
+    if let Some(v) = lvgl_version {
+        let t = lvs_core::compat::Target::parse(&v).ok_or_else(|| format!("unknown LVGL version `{v}`, use one of: {}", lvs_core::compat::SUPPORTED.join(", ")))?;
+        s.project.export.lvgl_version = t.label();
+    }
     let base = s.project_dir();
     let out_dir = match out {
         Some(o) => PathBuf::from(o),
@@ -252,15 +265,12 @@ fn cmd_boards(mut args: Vec<String>) -> Result<i32, String> {
 
 fn cmd_starter(mut args: Vec<String>) -> Result<i32, String> {
     use lvs_core::hw::Framework;
-    let fw = match take_opt(&mut args, &["--framework", "-f"]).as_deref() {
-        Some("espidf") | Some("esp-idf") => Framework::EspIdf,
-        Some("arduino") => Framework::Arduino,
-        _ => return Err("usage: lv-studio starter PROJECT --framework espidf|arduino [--board ID | --hw FILE.json] [-o PARENT_DIR]".into()),
-    };
+    let usage = "usage: lv-studio starter PROJECT --framework espidf|arduino|micropython|circuitpython [--board ID | --hw FILE.json] [-o PARENT_DIR]";
+    let fw = take_opt(&mut args, &["--framework", "-f"]).and_then(|f| Framework::from_id(&f)).ok_or(usage)?;
     let parent = PathBuf::from(take_opt(&mut args, &["-o", "--out"]).unwrap_or_else(|| ".".into()));
     let board_id = take_opt(&mut args, &["--board"]).unwrap_or_default();
     let hw_file = take_opt(&mut args, &["--hw"]);
-    let path = args.first().ok_or("usage: lv-studio starter PROJECT --framework espidf|arduino")?;
+    let path = args.first().ok_or(usage)?;
     let mut s = load(path)?;
     let target = if let Some(f) = hw_file {
         let hw: lvs_core::hw::Hw = serde_json::from_str(&std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?).map_err(|e| format!("{f}: {e}"))?;

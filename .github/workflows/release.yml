@@ -120,7 +120,7 @@ jobs:
 
   windows:
     if: github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'windows'
-    name: Windows (installer)
+    name: Windows (installer, portable zip)
     runs-on: windows-latest
     env:
       # static C runtime: the installed program needs no Visual C++ redistributable
@@ -159,6 +159,22 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           & "C:\Program Files (x86)\NSIS\makensis.exe" /DVERSION=${{ steps.v.outputs.version }} "/DBINARY=$PWD\target\release\lv-studio.exe" "/DOUTFILE=$PWD\dist\LV-Studio-Windows-x64-setup.exe" packaging\windows\installer.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
+      - name: Portable zip
+        shell: pwsh
+        run: ./packaging/windows/build-portable.ps1 -Version "${{ steps.v.outputs.version }}" -Binary target\release\lv-studio.exe -Out dist\LV-Studio-Windows-x64-portable.zip
+      - name: Check the portable zip (unzip, run)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "portable"
+          Expand-Archive dist\LV-Studio-Windows-x64-portable.zip -DestinationPath $dir
+          Get-ChildItem -Recurse $dir
+          $out = Join-Path $env:RUNNER_TEMP "pv.txt"
+          Start-Process -FilePath "$dir\LV-Studio\lv-studio.exe" -ArgumentList "--version" -Wait -NoNewWindow -RedirectStandardOutput $out
+          Get-Content $out
+          if (-not (Select-String -Path $out -Pattern "${{ steps.v.outputs.version }}" -Quiet)) { throw "the portable build does not report version ${{ steps.v.outputs.version }}" }
+          foreach ($f in "lv-studio.exe", "LICENSE.txt", "README.txt", "examples\thermostat.lvstudio") {
+            if (-not (Test-Path "$dir\LV-Studio\$f")) { throw "$f is missing from the zip" }
+          }
       - name: Check the installer (silent install, run, uninstall)
         shell: pwsh
         run: |

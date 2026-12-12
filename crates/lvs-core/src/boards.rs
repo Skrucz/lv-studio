@@ -447,11 +447,12 @@ fn crowpanel_advance_7() -> Hw {
 
 /// Waveshare ESP32-C6-LCD-1.3: ESP32-C6FH4 (4 MB flash, no PSRAM), 240 × 240 ST7789V2 on SPI, no touch.
 /// The backlight is a PWM-capable GPIO. The TF card shares the SPI bus (MISO is GPIO 5).
-/// Source: Waveshare's wiki and example code (github.com/waveshareteam/ESP32-C6-LCD-1.3).
+/// Source: Waveshare's wiki and example code (github.com/waveshareteam/ESP32-C6-LCD-1.3). Red and blue are swapped unless
+/// `bgr` is set: seen on the real board (MicroPython: a blue checkbox came out orange).
 fn waveshare_c6_lcd_13() -> Hw {
     Hw {
         mcu: "esp32c6".into(),
-        display: DisplayHw { invert: true, ..DisplayHw::new("st7789", 240, 240, Bus::Spi(SpiBus { sclk: 7, mosi: 6, miso: -1, cs: 14, dc: 15, rst: 21, freq_hz: 40_000_000, host: 0 })) },
+        display: DisplayHw { invert: true, bgr: true, ..DisplayHw::new("st7789", 240, 240, Bus::Spi(SpiBus { sclk: 7, mosi: 6, miso: -1, cs: 14, dc: 15, rst: 21, freq_hz: 40_000_000, host: 0 })) },
         touch: None,
         backlight: Backlight::Pwm { pin: 22, active_high: true },
         native_usb: false,

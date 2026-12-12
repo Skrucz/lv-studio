@@ -217,6 +217,22 @@ pub struct ExportCfg {
     /// LVGL release the generated code is written for, one of [`crate::compat::SUPPORTED`].
     #[serde(default = "default_lvgl_version")]
     pub lvgl_version: String,
+    /// What the export produces: `c` (LVGL C sources), `micropython` (Python for the lv_micropython
+    /// bindings), `circuitpython` (Python for the CircuitPython firmware that has the `lvgl` module) or `esphome`
+    /// (a YAML package for ESPHome's `lvgl:` component).
+    #[serde(default = "default_language")]
+    pub language: String,
+    /// The user has picked the language (the editor asks once, the first time a project is exported). Projects
+    /// saved before the question existed, with a language other than C, count as picked.
+    #[serde(default)]
+    pub language_chosen: bool,
+}
+/// The LVGL release the lv_micropython builds bundle (at the time of writing).
+pub const MICROPYTHON_LVGL: &str = "9.3";
+/// The export targets, as `(id, label)`.
+pub const LANGUAGES: &[(&str, &str)] = &[("c", "C (LVGL)"), ("micropython", "MicroPython"), ("circuitpython", "CircuitPython"), ("esphome", "ESPHome (YAML)")];
+fn default_language() -> String {
+    "c".into()
 }
 fn default_lvgl_version() -> String {
     crate::compat::SUPPORTED[crate::compat::SUPPORTED.len() - 1].into()
@@ -243,6 +259,30 @@ fn yes() -> bool {
     true
 }
 impl ExportCfg {
+    /// Switch the export target (and remember that the user picked one). lv_micropython bundles an older LVGL than
+    /// the newest one, so a project that still targets the newest release moves to [`MICROPYTHON_LVGL`] when it
+    /// switches to MicroPython (and back). CircuitPython's LVGL build follows the newest release.
+    pub fn set_language(&mut self, language: &str) {
+        self.language_chosen = true;
+        let newest = crate::compat::SUPPORTED[crate::compat::SUPPORTED.len() - 1];
+        if language == "micropython" && self.language != "micropython" && self.lvgl_version == newest {
+            self.lvgl_version = MICROPYTHON_LVGL.into();
+        } else if self.language == "micropython" && language != "micropython" && self.lvgl_version == MICROPYTHON_LVGL {
+            self.lvgl_version = newest.into();
+        }
+        self.language = language.into();
+    }
+
+    /// Has the user not said yet what to export? (The editor asks the first time.)
+    pub fn needs_language_choice(&self) -> bool {
+        !self.language_chosen && self.language == "c"
+    }
+
+    /// The export is Python (MicroPython or CircuitPython).
+    pub fn is_python(&self) -> bool {
+        matches!(self.language.as_str(), "micropython" | "circuitpython")
+    }
+
     /// Folder name used when none was chosen.
     pub const FALLBACK_DIR: &'static str = "ui";
 
@@ -284,6 +324,8 @@ impl Default for ExportCfg {
             build_system: default_build_system(),
             lvgl_component: default_lvgl_component(),
             lvgl_version: default_lvgl_version(),
+            language: default_language(),
+            language_chosen: false,
         }
     }
 }

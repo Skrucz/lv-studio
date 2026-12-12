@@ -78,7 +78,7 @@ hand from the Actions tab to get the files as downloadable artifacts, or push a 
 ```bash
 # 1. bump `version` in the workspace Cargo.toml (and commit it)
 # 2. tag and push; the tag must be "v" + that version
-git tag v0.3.1 && git push origin v0.3.1
+git tag v0.4.0 && git push origin v0.4.0
 ```
 
 The packaging itself lives in `packaging/` and can be run locally on the matching OS:
@@ -88,6 +88,7 @@ The packaging itself lives in `packaging/` and can be run locally on the matchin
 | `packaging/linux/build-packages.sh VERSION BINARY OUT_DIR` | `.deb`, `.rpm`, `.AppImage` | `dpkg-deb`, `rpmbuild`, `curl` |
 | `packaging/macos/build-dmg.sh VERSION BINARY OUT.dmg` | `.dmg` with an ad-hoc signed `LV Studio.app` | macOS (`sips`, `iconutil`, `hdiutil`, `codesign`) |
 | `packaging/windows/installer.nsi` | per-user setup `.exe` | [NSIS](https://nsis.sourceforge.io) (`makensis`) |
+| `packaging/windows/build-portable.ps1 -Version V -Binary EXE -Out ZIP` | portable `.zip` (program, icon, licence, examples) | PowerShell (`pwsh` or Windows PowerShell) |
 
 Release binaries are built on Ubuntu 22.04 (so they run on distributions with glibc 2.35 or newer) and the Windows
 build links the C runtime statically, so it needs no Visual C++ redistributable.

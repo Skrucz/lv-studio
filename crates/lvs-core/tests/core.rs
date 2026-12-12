@@ -499,7 +499,7 @@ fn board_catalog_and_starter_projects() {
     }
     let b = boards::board("elecrow-crowpanel-advance-7").unwrap();
     let hw = (b.hardware.unwrap())();
-    assert_eq!(board_project::available(&hw), vec![Framework::EspIdf, Framework::Arduino]);
+    assert_eq!(board_project::available(&hw), vec![Framework::EspIdf, Framework::Arduino, Framework::MicroPython, Framework::CircuitPython]);
     // a starter project: files are named after the project, no placeholder is left over, the UI folder is not part of it
     let display = lvs_core::Display::default();
     for fw in Framework::ALL {
@@ -509,15 +509,26 @@ fn board_catalog_and_starter_projects() {
         assert_eq!(p.display.board, b.id);
         let out = board_project::generate(&t, fw, &p).unwrap();
         assert_eq!(out.project_file, "my_cool_ui.lvstudio");
-        let pins = out.files.iter().find(|f| f.path.ends_with("board_pins.h")).expect("pin header");
-        assert!(pins.as_str().contains("#define LCD_PIN_DE      42"));
-        assert!(pins.as_str().contains("#define HELPER_I2C_ADDR  0x30"));
+        if fw.is_python() {
+            // the pins are numbers at the top of the Python file that sets the display up
+            let setup = out.files.iter().find(|f| f.path.ends_with("board_setup.py") || f.path.ends_with("board_config.py")).expect("board setup file");
+            assert!(setup.as_str().contains("HELPER_ADDR = 0x30"), "{}", setup.as_str());
+            assert_eq!(p.export.language, fw.language());
+            assert!(p.export.language_chosen && !p.export.example_main);
+        } else {
+            let pins = out.files.iter().find(|f| f.path.ends_with("board_pins.h")).expect("pin header");
+            assert!(pins.as_str().contains("#define LCD_PIN_DE      42"));
+            assert!(pins.as_str().contains("#define HELPER_I2C_ADDR  0x30"));
+        }
         for f in &out.files {
             assert!(!f.path.contains("{{"), "{}", f.path);
             if let Ok(t) = std::str::from_utf8(&f.content) {
                 assert!(!t.contains("{{"), "placeholder left in {}", f.path);
             }
-            assert!(!f.path.starts_with(out.manifest.ui_dir), "{} is inside the UI folder", f.path);
+            // (a Python program is the folder the UI is exported into: its own files sit beside the UI's, none of the same name)
+            if !fw.is_python() {
+                assert!(!f.path.starts_with(out.manifest.ui_dir), "{} is inside the UI folder", f.path);
+            }
         }
         // the exported UI lands in the manifest's folder and the export config follows the starter project
         assert_eq!(p.export.out_dir, out.manifest.ui_dir);
@@ -642,8 +653,8 @@ fn waveshare_c6_lcd_13_starter_projects() {
     assert_eq!((b.width, b.height), (240, 240));
     let hw = (b.hardware.unwrap())();
     assert!(hw.problems().is_empty(), "{:?}", hw.problems());
-    // an SPI panel without touch: both frameworks work
-    assert_eq!(board_project::available(&hw), vec![Framework::EspIdf, Framework::Arduino]);
+    // an SPI panel without touch: both C frameworks work, and MicroPython (CircuitPython's LVGL build needs 16 MB of flash)
+    assert_eq!(board_project::available(&hw), vec![Framework::EspIdf, Framework::Arduino, Framework::MicroPython]);
     let display = Display::default();
     let t = board_project::target(b.id, &display).unwrap();
     let file = |out: &board_project::StarterOutput, path: &str| -> String {
@@ -738,15 +749,15 @@ fn catalog_boards_from_squareline_list() {
     // (id, width, height, frameworks that must work)
     let expected: &[(&str, u32, u32, &[Framework])] = &[
         ("elecrow-pico-display-35", 480, 320, &[Framework::Arduino]),
-        ("elecrow-crowpanel-5", 800, 480, &[Framework::EspIdf, Framework::Arduino]),
-        ("elecrow-pico-display-24", 320, 240, &[Framework::Arduino]),
-        ("elecrow-esp-terminal-35", 480, 320, &[Framework::Arduino]),
-        ("makerfabs-matouch-4-st7701", 480, 480, &[Framework::Arduino]),
-        ("makerfabs-matouch-35-parallel", 480, 320, &[Framework::Arduino]),
-        ("makerfabs-matouch-19-breakout", 320, 170, &[Framework::Arduino]),
-        ("makerfabs-matouch-rotary-21", 480, 480, &[Framework::Arduino]),
+        ("elecrow-crowpanel-5", 800, 480, &[Framework::EspIdf, Framework::Arduino, Framework::MicroPython]),
+        ("elecrow-pico-display-24", 320, 240, &[Framework::Arduino, Framework::MicroPython]),
+        ("elecrow-esp-terminal-35", 480, 320, &[Framework::Arduino, Framework::MicroPython]),
+        ("makerfabs-matouch-4-st7701", 480, 480, &[Framework::Arduino, Framework::MicroPython]),
+        ("makerfabs-matouch-35-parallel", 480, 320, &[Framework::Arduino, Framework::MicroPython]),
+        ("makerfabs-matouch-19-breakout", 320, 170, &[Framework::Arduino, Framework::MicroPython]),
+        ("makerfabs-matouch-rotary-21", 480, 480, &[Framework::Arduino, Framework::MicroPython]),
         ("makerfabs-matouch-amoled-18", 368, 448, &[Framework::Arduino]),
-        ("makerfabs-matouch-7-parallel", 800, 480, &[Framework::EspIdf, Framework::Arduino]),
+        ("makerfabs-matouch-7-parallel", 800, 480, &[Framework::EspIdf, Framework::Arduino, Framework::MicroPython, Framework::CircuitPython]),
     ];
     for (id, w, h, fws) in expected {
         let b = boards::board(id).unwrap_or_else(|| panic!("no board {id}"));

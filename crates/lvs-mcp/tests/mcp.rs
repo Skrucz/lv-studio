@@ -156,6 +156,37 @@ fn replies_stay_small() {
 }
 
 #[test]
+fn export_language_selects_the_generator() {
+    let s = server();
+    let (err, text) = call(&s, "set_export", json!({"language": "cobol"}));
+    assert!(err && text.contains("c, micropython, circuitpython, esphome"), "{text}");
+    let (err, text) = call(&s, "set_export", json!({"language": "micropython"}));
+    assert!(!err, "{text}");
+    {
+        let p = &s.session.lock().unwrap().project;
+        assert_eq!((p.export.language.as_str(), p.export.lvgl_version.as_str()), ("micropython", "9.3"));
+    }
+    let (err, text) = call(&s, "generate_code", json!({"file": "ui.py"}));
+    assert!(!err && text.contains("import lvgl as lv"), "{text}");
+    let (err, text) = call(&s, "set_export", json!({"language": "circuitpython"}));
+    assert!(!err, "{text}");
+    {
+        let p = &s.session.lock().unwrap().project;
+        assert_eq!((p.export.language.as_str(), p.export.lvgl_version.as_str(), p.export.language_chosen), ("circuitpython", "9.6", true));
+    }
+    let (err, text) = call(&s, "generate_code", json!({"file": "ui.py"}));
+    assert!(!err && text.contains("H.font(\"montserrat_"), "{text}");
+    let (err, text) = call(&s, "set_export", json!({"language": "esphome"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "generate_code", json!({"file": "ui.yaml"}));
+    assert!(!err && text.contains("lvgl:") && text.contains("pages:"), "{text}");
+    // an explicit version wins over the one the language switch picks
+    let (err, _) = call(&s, "set_export", json!({"language": "micropython", "lvgl_version": "9.4"}));
+    assert!(!err);
+    assert_eq!(s.session.lock().unwrap().project.export.lvgl_version, "9.4");
+}
+
+#[test]
 fn export_and_display_options() {
     let s = server();
     let (err, text) = call(&s, "set_export", json!({"build_system": "esp_idf", "lvgl_component": "lvgl"}));

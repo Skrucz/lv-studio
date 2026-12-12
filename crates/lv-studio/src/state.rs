@@ -59,6 +59,8 @@ pub enum Dialog {
     /// Create a starter project (ESP-IDF / Arduino) for the current board.
     StarterProject(StarterForm),
     ProjectSettings(SettingsTab),
+    /// The first export of a project: what should it produce? Holds the selected language id.
+    ChooseLanguage(String),
     Mcp,
     Shortcuts,
     About,

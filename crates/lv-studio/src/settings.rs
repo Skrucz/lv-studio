@@ -21,6 +21,9 @@ pub struct Settings {
     pub autosave_secs: u32,
     /// Parent folder of the last starter project (ESP-IDF / Arduino) that was created.
     pub last_starter_dir: String,
+    /// What the user chose to export the last time they were asked (`c`, `micropython`, `circuitpython`, `esphome`):
+    /// the answer offered next time, and what new projects start with. Empty until they have chosen.
+    pub export_language: String,
 }
 
 impl Default for Settings {
@@ -39,6 +42,7 @@ impl Default for Settings {
             right_width: 330.0,
             autosave_secs: 60,
             last_starter_dir: String::new(),
+            export_language: String::new(),
         }
     }
 }

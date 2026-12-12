@@ -31,9 +31,9 @@ alternative built around one idea: **the preview must never lie**.
 | **Reuse** | Components (linked prefabs), copy/paste, duplicate, wrap in container |
 | **Assets** | PNG/JPG/BMP/GIF/WebP → LVGL image arrays (ARGB8888, RGB565, RGB565A8, RGB888, L8, A8) or files; TTF/OTF via tiny_ttf |
 | **Simulate** | Press **F5**: the real LVGL runtime runs inside the editor — click, drag, type, switch screens, watch animations |
-| **Export** | LVGL 9 C: `ui.c/h`, one file per screen, styles, images, fonts, helpers, CMake, and a user-owned `ui_events.c` that is never overwritten |
+| **Export** | LVGL 9 **C**: `ui.c/h`, one file per screen, styles, images, fonts, helpers, CMake, and a user-owned `ui_events.c` that is never overwritten. Or **MicroPython** (lv_micropython / lvgl_micropython), **CircuitPython** (omnipython-lvgl), or an **ESPHome** package (`lvgl:` YAML) — the first export asks which, once — see [docs/EXPORT_TARGETS.md](docs/EXPORT_TARGETS.md) |
 | **Devices** | A display catalog on the *New project* screen (tabs per manufacturer; picking a display fills in resolution, colour format and pixel density), 21 generic size presets, any custom size, light/dark LVGL theme, RGB565/ARGB preview formats |
-| **Starter projects** | For supported boards: a ready-to-flash **ESP-IDF** or **Arduino** project with the screen and touch working, your UI exported into it, and a beginner README. Offered after creating a project, or any time via *File ▸ Create starter project* (`lv-studio starter`) |
+| **Starter projects** | For supported boards: a ready-to-flash **ESP-IDF**, **Arduino**, **MicroPython** or **CircuitPython** project with the screen and touch working, your UI exported into it, and a beginner README. Offered after creating a project, or any time via *File ▸ Create starter project* (`lv-studio starter`) |
 | **AI** | MCP server: 50+ tools, a design guide, prompts. Agents render screenshots, click through the UI, validate and export |
 | **Quality of life** | Undo/redo, command palette (Ctrl+K), crash isolation (the renderer lives in its own process), recovery snapshots, light & dark editor themes |
 
@@ -52,6 +52,7 @@ Download the installer for your system from the [latest release](https://github.
 | System | Download |
 |---|---|
 | **Windows** 10/11 (64-bit) | [`LV-Studio-Windows-x64-setup.exe`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-Windows-x64-setup.exe) |
+| **Windows** 10/11, portable (no install) | [`LV-Studio-Windows-x64-portable.zip`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-Windows-x64-portable.zip) |
 | **macOS** Apple silicon (M1 and later) | [`LV-Studio-macOS-arm64.dmg`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-macOS-arm64.dmg) |
 | **macOS** Intel | [`LV-Studio-macOS-x86_64.dmg`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-macOS-x86_64.dmg) |
 | **Linux** any distribution | [`LV-Studio-x86_64.AppImage`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-x86_64.AppImage) |
@@ -63,6 +64,10 @@ Download the installer for your system from the [latest release](https://github.
 Run the setup program. It installs for your user only (no administrator rights), adds a Start menu entry and opens
 `.lvstudio` files. The installer is not code-signed, so Windows SmartScreen may say *"Windows protected your PC"*:
 click **More info**, then **Run anyway**.
+
+Prefer not to install anything? Download the portable zip instead, unzip it anywhere and run `lv-studio.exe`. It writes no
+registry keys and adds no Start menu entry; delete the folder to remove it. Settings are kept in `%APPDATA%\lv-studio`.
+The program is unsigned too, so the SmartScreen warning is the same.
 
 ### macOS
 
@@ -103,6 +108,7 @@ The same program is the command line tool. With the deb/rpm or a source build it
 lv-studio                                    # editor
 lv-studio PROJECT.lvstudio                   # open a project
 lv-studio export PROJECT -o ui/              # generate C code
+lv-studio export PROJECT -o ui/ --language micropython   # or: esphome (see docs/EXPORT_TARGETS.md)
 lv-studio render PROJECT --screen home -o home.png --scale 2
 lv-studio validate PROJECT
 lv-studio new "My UI" --size 800x480 --template thermostat   # or: blank, hello, printer
@@ -116,24 +122,40 @@ the best values for that display. Pick **Custom display** for any other screen.
 
 For boards with hardware support LV Studio then offers to create a **starter project**: a folder with the display and
 touch screen already working, your UI exported into it, and a `README.md` that explains how to build and flash it. Choose
-**ESP-IDF** or **Arduino**. Your own code goes into the one `main.c` / `.ino` file; the display code lives apart. The
+**ESP-IDF**, **Arduino**, **MicroPython** or **CircuitPython** (see below). Your own code goes into the one `main.c` / `.ino` / `main.py` file; the display code lives apart. The
 export folder is set for you, so pressing **Export** updates the UI inside the starter project. You can create one
 at any time from the *File* menu, or with `lv-studio starter project.lvstudio --framework espidf -o DIR`.
 
 | Display | Starter projects |
 |---|---|
-| Elecrow CrowPanel Advance 7.0″ HMI (ESP32-S3, 800 × 480) | ESP-IDF, Arduino (hardware revisions V1.3 – V1.5) |
-| Elecrow CrowPanel ESP32 Display 5.0″ HMI, DIS07050H (ESP32-S3, 800 × 480) | ESP-IDF, Arduino (hardware version V3.0) |
-| Elecrow CrowPanel ESP Terminal 3.5″ parallel, DLC35010R (ESP32-S3, 480 × 320, ILI9488) | Arduino |
-| Elecrow CrowPanel Pico Display 2.4″ DIS09024P / 3.5″ DIS01135P (RP2040, resistive touch) | Arduino |
-| Makerfabs MaTouch ESP32-S3 Parallel TFT 7.0″ (800 × 480) | ESP-IDF, Arduino |
-| Makerfabs MaTouch ESP32-S3 Parallel TFT 3.5″ ILI9488, ESP32S335D (480 × 320) | Arduino |
-| Makerfabs MaTouch 1.9″ TFT Breakout, MA1989BRK (320 × 170, ST7789V2) | Arduino |
-| Makerfabs MaTouch 4.0″ ST7701 (480 × 480), Rotary IPS 2.1″ ST7701 (480 × 480, round), AMOLED 1.8″ SH8601 (368 × 448) | Arduino (these use the GFX Library for Arduino) |
-| Waveshare ESP32-C6-LCD-1.3 (ESP32-C6, 240 × 240, no touch) | ESP-IDF, Arduino |
+| Elecrow CrowPanel Advance 7.0″ HMI (ESP32-S3, 800 × 480) | ESP-IDF, Arduino, MicroPython, CircuitPython (hardware revisions V1.3 – V1.5) |
+| Elecrow CrowPanel ESP32 Display 5.0″ HMI, DIS07050H (ESP32-S3, 800 × 480) | ESP-IDF, Arduino, MicroPython (hardware version V3.0) |
+| Elecrow CrowPanel ESP Terminal 3.5″ parallel, DLC35010R (ESP32-S3, 480 × 320, ILI9488) | Arduino, MicroPython |
+| Elecrow CrowPanel Pico Display 2.4″ DIS09024P (RP2040, resistive touch) | Arduino, MicroPython |
+| Elecrow CrowPanel Pico Display 3.5″ DIS01135P (RP2040, resistive touch) | Arduino |
+| Makerfabs MaTouch ESP32-S3 Parallel TFT 7.0″ (800 × 480) | ESP-IDF, Arduino, MicroPython, CircuitPython |
+| Makerfabs MaTouch ESP32-S3 Parallel TFT 3.5″ ILI9488, ESP32S335D (480 × 320) | Arduino, MicroPython |
+| Makerfabs MaTouch 1.9″ TFT Breakout, MA1989BRK (320 × 170, ST7789V2) | Arduino, MicroPython |
+| Makerfabs MaTouch 4.0″ ST7701 (480 × 480), Rotary IPS 2.1″ ST7701 (480 × 480, round) | Arduino (GFX Library for Arduino), MicroPython |
+| Makerfabs MaTouch AMOLED 1.8″ SH8601 (368 × 448) | Arduino (GFX Library for Arduino) |
+| Waveshare ESP32-C6-LCD-1.3 (ESP32-C6, 240 × 240, no touch) | ESP-IDF, Arduino, MicroPython |
 
 The starter projects for these boards compile (ESP-IDF 5.5, Arduino ESP32 core 3.3.12, earlephilhower RP2040 core), but
 only the CrowPanel Advance 7.0″ Arduino project has been run on a real board so far: please report what does not work.
+
+**MicroPython and CircuitPython starters** use the libraries that already drive these displays, and the ones that need
+a library nobody has written are left out (the reason is shown in the *Create starter project* dialog and by
+`lv-studio starter`). They are checked against the libraries' own code (every call's arguments, and the exported UI runs in
+the real library), not run on the boards:
+
+* **MicroPython**: [lvgl_micropython](https://github.com/lvgl-micropython/lvgl_micropython) on the ESP32 boards (RGB, SPI and
+  8080 parallel panels, ST7701, GT911 / FT6x36 / CST816 touch), and the official
+  [lv_micropython](https://github.com/lvgl/lv_micropython) with its generic drivers on the Pico (ILI9341 + XPT2046).
+  Left out: the AMOLED (no SH8601 driver), the Pico 3.5″ (no ILI9488 driver for the Pico).
+* **CircuitPython**: stock CircuitPython has no LVGL; the starters use [omnipython-lvgl](https://github.com/PyDevices/omnipython-lvgl)
+  (build the firmware once) and [OmniPython](https://github.com/PyDevices/omnipython)'s `appdev.lvgl`. Only the RGB boards with
+  16 MB of flash are done: CircuitPython's parallel bus is 8 bits wide, the LVGL firmware does not fit smaller flash, and rotated
+  touch panels need a calibration that cannot be generated.
 
 **Your own hardware:** on the *New project* screen pick **Custom display**, then under *Starter project hardware* choose
 the microcontroller, the display driver and the touch driver (pins have sensible defaults; *Pins and timing* lets you change
@@ -141,7 +163,7 @@ them). The same editor is in *Project settings ▸ Hardware*. Supported so far:
 
 | Part | Choices |
 |---|---|
-| Microcontroller | ESP32-S3 and ESP32-C6 (ESP-IDF or Arduino), Raspberry Pi Pico / RP2040 (Arduino, earlephilhower core) |
+| Microcontroller | ESP32-S3 and ESP32-C6 (ESP-IDF, Arduino or MicroPython), Raspberry Pi Pico / RP2040 (Arduino, earlephilhower core, or MicroPython); CircuitPython on 16 MB ESP32-S3 boards with an RGB panel |
 | Display driver | 16-bit RGB parallel panel (ESP32-S3), ST7701 (RGB panel set up over 3-wire SPI, ESP32-S3) and SH8601 AMOLED (QSPI, ESP32-S3), ST7789 (SPI, or 8080 parallel on the ESP32-S3), ILI9341 and ILI9488 (SPI, or 8080 parallel for the ILI9488 on the ESP32-S3), ILI9225 176 × 220 SPI |
 | Touch driver | GT911, FT6236 / FT3168 and CST816 / CST826 (I2C), XPT2046 (resistive, SPI, Raspberry Pi Pico only), or none |
 
@@ -177,6 +199,7 @@ lv_subject_set_int(ui_var_target_temp, 23); /* variables drive bound widgets (LV
   directly. Change it any time under *Project ▸ Export settings ▸ Output folder*.
 * Pick the display **colour format** (e.g. RGB565) under *Project ▸ Display & device*: the preview renders in it, so gradients
   show the banding your device will have.
+* **MicroPython and ESPHome:** *Project ▸ Export settings ▸ Export as* (or `lv-studio export --language micropython|esphome`) writes the same UI as Python for lv_micropython or as an ESPHome package instead of C. The generated code is run against real lv_micropython and a real ESPHome build in the tests; what maps and what does not is in [docs/EXPORT_TARGETS.md](docs/EXPORT_TARGETS.md).
 * `ui_events.c` is created once and then belongs to you: put the bodies of your `Call C function` actions there. Prefer your own files (or a `main.cpp`)? Turn off *Event stubs* in Project settings; the prototypes stay in `ui_events.h`.
 
 ## AI agents (MCP)

@@ -12,6 +12,7 @@
 
 mod arduino;
 mod idf;
+pub mod python;
 
 use include_dir::{include_dir, Dir};
 
@@ -64,10 +65,13 @@ pub struct Manifest {
     pub lvgl_version: &'static str,
 }
 
-pub fn manifest(fw: Framework) -> Manifest {
+pub fn manifest(fw: Framework, hw: &Hw) -> Manifest {
     match fw {
         Framework::EspIdf => Manifest { ui_dir: "components/ui", build_system: "esp_idf", lvgl_component: "lvgl__lvgl", lvgl_version: STARTER_LVGL },
         Framework::Arduino => Manifest { ui_dir: "src/ui", build_system: "none", lvgl_component: "", lvgl_version: STARTER_LVGL },
+        // the program is the folder you copy to the board, the UI goes into it
+        Framework::MicroPython => Manifest { ui_dir: "src", build_system: "none", lvgl_component: "", lvgl_version: python::micropython_lvgl(hw) },
+        Framework::CircuitPython => Manifest { ui_dir: "CIRCUITPY", build_system: "none", lvgl_component: "", lvgl_version: python::LVGL_CIRCUITPYTHON },
     }
 }
 
@@ -86,15 +90,19 @@ pub fn supported(hw: &Hw, fw: Framework) -> Result<(), String> {
         return Err(problems.join("; "));
     }
     let mcu = mcu(&hw.mcu).ok_or("unknown microcontroller")?;
-    if !mcu.frameworks.contains(&fw) {
-        return Err(format!("{} cannot be built with {} here", mcu.name, fw.label()));
-    }
     if hw.helper_chips().len() > 1 {
         return Err("two different helper chips are not supported yet".into());
+    }
+    if let Some(kind) = python::Kind::of(fw) {
+        return python::check(hw, kind);
+    }
+    if !mcu.frameworks.contains(&fw) {
+        return Err(format!("{} cannot be built with {} here", mcu.name, fw.label()));
     }
     match fw {
         Framework::EspIdf => idf::check(hw),
         Framework::Arduino => arduino::check(hw).map(|_| ()),
+        Framework::MicroPython | Framework::CircuitPython => unreachable!("handled above"),
     }
 }
 
@@ -136,13 +144,18 @@ pub fn sync_size(p: &mut Project, hw: &Hw) {
 
 /// Point the project's export settings at the starter project: the folder the UI goes into, build system, LVGL version.
 pub fn configure(p: &mut Project, t: &Target, fw: Framework) {
-    let m = manifest(fw);
+    let m = manifest(fw, &t.hw);
     if p.display.hw.is_none() {
         p.display.board = t.board_id.clone();
     }
     p.export.out_dir = m.ui_dir.to_string();
     p.export.build_system = m.build_system.to_string();
     p.export.lvgl_version = m.lvgl_version.to_string();
+    p.export.language = fw.language().into();
+    // the project says what it exports, no need to ask on the first export
+    p.export.language_chosen = true;
+    // the starter has its own `main.py` / `code.py`: the UI export must not write an example next to it
+    p.export.example_main = false;
     if !m.lvgl_component.is_empty() {
         p.export.lvgl_component = m.lvgl_component.to_string();
     }
@@ -259,8 +272,11 @@ pub fn generate(t: &Target, fw: Framework, p: &Project) -> Result<StarterOutput,
     let mcu = mcu(&t.hw.mcu).ok_or("unknown microcontroller")?;
     let ctx = Ctx { hw: &t.hw, mcu, project: p };
     let (dir, built) = match fw {
-        Framework::EspIdf => ("espidf", idf::build(&ctx)?),
-        Framework::Arduino => ("arduino", arduino::build(&ctx)?),
+        Framework::EspIdf => (Some("espidf"), idf::build(&ctx)?),
+        Framework::Arduino => (Some("arduino"), arduino::build(&ctx)?),
+        // Python projects are a handful of generated files, no skeleton folder
+        Framework::MicroPython => (None, python::build(&ctx, python::Kind::MicroPython, t)?),
+        Framework::CircuitPython => (None, python::build(&ctx, python::Kind::CircuitPython, t)?),
     };
     let slug = slug(&p.name);
     let mut vars: Vec<(String, String)> = vec![
@@ -285,9 +301,11 @@ pub fn generate(t: &Target, fw: Framework, p: &Project) -> Result<StarterOutput,
         ("TOUCH_CALIBRATE".into(), if matches!(t.hw.touch.as_ref().map(|x| &x.bus), Some(TouchBus::Spi { .. })) { "1" } else { "" }.into()),
     ];
     vars.extend(built.vars);
-    let d = TEMPLATES.get_dir(dir).ok_or_else(|| format!("template folder `{dir}` is missing"))?;
     let mut files = vec![];
-    collect(d, dir, &vars, &mut files);
+    if let Some(dir) = dir {
+        let d = TEMPLATES.get_dir(dir).ok_or_else(|| format!("template folder `{dir}` is missing"))?;
+        collect(d, dir, &vars, &mut files);
+    }
     if let Some(over) = built.overlay {
         let od = TEMPLATES.get_dir(over).ok_or_else(|| format!("template folder `{over}` is missing"))?;
         let mut extra = vec![];
@@ -302,7 +320,7 @@ pub fn generate(t: &Target, fw: Framework, p: &Project) -> Result<StarterOutput,
         files.push(f);
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(StarterOutput { files, project_file: format!("{slug}.lvstudio"), manifest: manifest(fw) })
+    Ok(StarterOutput { files, project_file: format!("{slug}.lvstudio"), manifest: manifest(fw, &t.hw) })
 }
 
 /// What [`create_on_disk`] made.

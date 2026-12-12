@@ -272,14 +272,19 @@ pub fn starter(ctx: &egui::Context, cx: &mut Cx, form: &mut StarterForm) -> (boo
             }
         }
         let avail = target.as_ref().map(|t| lvs_core::board_project::available(&t.hw)).unwrap_or_default();
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            if !avail.contains(&form.framework) {
-                if let Some(f) = avail.first() {
-                    form.framework = *f;
-                }
+        if !avail.contains(&form.framework) {
+            if let Some(f) = avail.first() {
+                form.framework = *f;
             }
-            for (fw, blurb) in [(Framework::EspIdf, "Espressif's own framework. Best for bigger projects. Needs ESP-IDF installed."), (Framework::Arduino, "The easiest start. Open the .ino in the Arduino IDE and press Upload.")] {
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
+            for (fw, blurb) in [
+                (Framework::EspIdf, "C. Espressif's own framework. Best for bigger projects. Needs ESP-IDF installed."),
+                (Framework::Arduino, "C. The easiest start. Open the .ino in the Arduino IDE and press Upload."),
+                (Framework::MicroPython, "Python. MicroPython with LVGL: build the firmware once, then copy Python files to the board."),
+                (Framework::CircuitPython, "Python. CircuitPython with LVGL (omnipython-lvgl): build the firmware once, then copy files to the CIRCUITPY drive."),
+            ] {
                 if !avail.contains(&fw) {
                     continue;
                 }
@@ -291,6 +296,16 @@ pub fn starter(ctx: &egui::Context, cx: &mut Cx, form: &mut StarterForm) -> (boo
         if let Some(t) = &target {
             if avail.is_empty() {
                 crate::hwedit::status(ui, &t.hw);
+            } else {
+                // say why the others are not offered, so a missing choice is not a mystery
+                let why: Vec<String> = Framework::ALL.iter().filter(|f| !avail.contains(f)).filter_map(|&f| lvs_core::board_project::supported(&t.hw, f).err().map(|e| format!("{}: {e}", f.label()))).collect();
+                if !why.is_empty() {
+                    ui.collapsing(theme::faint(ui, "Why not the others?").size(11.0), |ui| {
+                        for w in &why {
+                            ui.add(egui::Label::new(theme::faint(ui, w).size(11.0)).wrap());
+                        }
+                    });
+                }
             }
         }
         #[cfg(not(target_arch = "wasm32"))]

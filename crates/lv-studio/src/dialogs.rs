@@ -47,6 +47,14 @@ pub fn backdrop(ctx: &egui::Context) {
     });
 }
 
+/// The choices of the "what do you want to export?" question: `(language id, title, what it produces)`.
+const LANGUAGE_CARDS: &[(&str, &str, &str)] = &[
+    ("c", "C (LVGL)", "LVGL C sources with a CMake or ESP-IDF build file. For ESP-IDF, Arduino and anything else that builds C."),
+    ("micropython", "MicroPython", "Python for the lvgl module of lv_micropython / lvgl_micropython: ui.py, ui_helpers.py, ui_events.py and the assets folder."),
+    ("circuitpython", "CircuitPython", "The same Python for CircuitPython firmware built with the lvgl module of omnipython-lvgl (CircuitPython does not include LVGL by default)."),
+    ("esphome", "ESPHome", "YAML for ESPHome's lvgl: component: a package plus a device file and a preview that runs on your computer."),
+];
+
 pub fn show(ctx: &egui::Context, cx: &mut Cx) {
     let Some(dialog) = cx.ui.dialog.clone() else { return };
     backdrop(ctx);
@@ -212,16 +220,38 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                     }
                     SettingsTab::Export => {
                         let e = &mut cx.s.project.export;
-                        form_row(ui, "LVGL version", |ui| {
-                            egui::ComboBox::from_id_salt("ps-lvgl-version").selected_text(format!("LVGL {}", e.lvgl_version)).show_ui(ui, |ui| {
-                                for v in lvs_core::compat::SUPPORTED.iter().rev() {
-                                    ui.selectable_value(&mut e.lvgl_version, v.to_string(), format!("LVGL {v}"));
-                                }
-                            });
-                            ui.label(theme::faint(ui, "the exported C uses this release's API").size(11.0));
+                        let before = e.language.clone();
+                        let mut chosen = before.clone();
+                        form_row(ui, "Export as", |ui| {
+                            for (id, label) in lvs_core::LANGUAGES {
+                                ui.selectable_value(&mut chosen, id.to_string(), *label);
+                            }
                         });
-                        if lvs_core::compat::Target::parse(&e.lvgl_version).map(|t| !t.has("observer")).unwrap_or(false) && !cx.s.project.variables.is_empty() {
-                            ui.label(theme::faint(ui, "Variables and bindings need LVGL 9.1+ and are left out of the export.").size(10.5));
+                        if chosen != before {
+                            e.set_language(&chosen);
+                        }
+                        let lang = e.language.clone();
+                        ui.label(theme::faint(
+                            ui,
+                            match lang.as_str() {
+                                "micropython" => "Python for the lvgl module of lv_micropython: ui.py, ui_helpers.py, ui_events.py and the assets folder.",
+                                "circuitpython" => "The same Python for CircuitPython firmware with the lvgl module of omnipython-lvgl (LVGL 9.6): ui.py, ui_helpers.py, ui_events.py and the assets folder.",
+                                "esphome" => "YAML for ESPHome's lvgl: component: ui.yaml (a package), device.yaml, preview.yaml (runs on your computer). ESPHome bundles LVGL 9.6.",
+                                _ => "LVGL C sources with a CMake or ESP-IDF build file.",
+                            },
+                        ).size(10.5));
+                        if lang != "esphome" {
+                            form_row(ui, "LVGL version", |ui| {
+                                egui::ComboBox::from_id_salt("ps-lvgl-version").selected_text(format!("LVGL {}", e.lvgl_version)).show_ui(ui, |ui| {
+                                    for v in lvs_core::compat::SUPPORTED.iter().rev() {
+                                        ui.selectable_value(&mut e.lvgl_version, v.to_string(), format!("LVGL {v}"));
+                                    }
+                                });
+                                ui.label(theme::faint(ui, match lang.as_str() { "c" => "the exported C uses this release's API", "circuitpython" => "omnipython-lvgl bundles the newest release (9.6)", _ => "the release your firmware bundles: 9.3 for lv_micropython, 9.4 for lvgl_micropython" }).size(11.0));
+                            });
+                            if lvs_core::compat::Target::parse(&e.lvgl_version).map(|t| !t.has("observer")).unwrap_or(false) && !cx.s.project.variables.is_empty() && lang == "c" {
+                                ui.label(theme::faint(ui, "Variables and bindings need LVGL 9.1+ and are left out of the export.").size(10.5));
+                            }
                         }
                         #[cfg(target_arch = "wasm32")]
                         ui.label(theme::faint(ui, "Export (Ctrl+E) downloads the generated code as a zip file.").size(10.5));
@@ -246,11 +276,14 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                                 e.prefix = p;
                             }
                         });
+                        if lang == "c" {
                         form_row(ui, "LVGL include", |ui| {
                             ui.add_sized([ui.available_width() - 4.0, 24.0], egui::TextEdit::singleline(&mut e.lvgl_include));
                         });
+                        }
+                        if lang != "esphome" {
                         form_row(ui, "Images", |ui| {
-                            ui.selectable_value(&mut e.image_mode, "c_array".to_string(), "C arrays");
+                            ui.selectable_value(&mut e.image_mode, "c_array".to_string(), if lang == "c" { "C arrays" } else { "Raw pixels" });
                             ui.selectable_value(&mut e.image_mode, "file".to_string(), "Files");
                         });
                         if e.image_mode == "file" {
@@ -258,6 +291,8 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                                 ui.add_sized([ui.available_width() - 4.0, 24.0], egui::TextEdit::singleline(&mut e.file_prefix).hint_text("S:"));
                             });
                         }
+                        }
+                        if lang == "c" {
                         form_row(ui, "Build files", |ui| {
                             ui.selectable_value(&mut e.build_system, "cmake".to_string(), "CMake");
                             ui.selectable_value(&mut e.build_system, "esp_idf".to_string(), "ESP-IDF");
@@ -272,10 +307,13 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                         form_row(ui, "Split screens", |ui| {
                             theme::toggle(ui, &mut e.split_screens);
                         });
+                        }
                         form_row(ui, "Event stubs", |ui| {
                             theme::toggle(ui, &mut e.event_stubs);
                         });
-                        ui.label(theme::faint(ui, "On: export creates ui_events.c with empty handler bodies. Off: define your handlers in your own C/C++ files; prototypes stay in ui_events.h.").size(10.5));
+                        if lang == "c" {
+                            ui.label(theme::faint(ui, "On: export creates ui_events.c with empty handler bodies. Off: define your handlers in your own C/C++ files; prototypes stay in ui_events.h.").size(10.5));
+                        }
                     }
                 }
                 ui.add_space(6.0);
@@ -287,6 +325,54 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
             });
             if !close {
                 cx.ui.dialog = Some(Dialog::ProjectSettings(tab));
+            }
+        }
+        Dialog::ChooseLanguage(mut choice) => {
+            let mut go = false;
+            let mut cancel = false;
+            window(ctx, "What do you want to export?", 500.0).show(ctx, |ui| {
+                let p = pal(ui);
+                ui.label(theme::faint(ui, "Pick the language of the generated code. You are asked once: the choice is saved with the project and used for new projects. Change it any time under Project, Export settings.").size(11.0));
+                ui.add_space(6.0);
+                for (id, title, text) in LANGUAGE_CARDS {
+                    let selected = choice == *id;
+                    let r = egui::Frame::new()
+                        .fill(if selected { p.bg_raised } else { p.bg_panel })
+                        .stroke(egui::Stroke::new(if selected { 1.5 } else { 1.0 }, if selected { p.accent } else { p.border }))
+                        .corner_radius(6.0)
+                        .inner_margin(egui::Margin::symmetric(10, 7))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new(*title).family(egui::FontFamily::Name(theme::SEMIBOLD.into())).size(13.0));
+                            ui.label(theme::faint(ui, *text).size(11.0));
+                        })
+                        .response
+                        .interact(egui::Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if r.clicked() {
+                        choice = id.to_string();
+                    }
+                    ui.add_space(3.0);
+                }
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if theme::text_button(ui, "Export", true).clicked() {
+                        go = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+            if go {
+                cx.s.project.export.set_language(&choice);
+                cx.set.export_language = choice;
+                cx.acts.push(Action::ExportCode);
+                close = true;
+            } else if cancel {
+                close = true;
+            } else {
+                cx.ui.dialog = Some(Dialog::ChooseLanguage(choice));
             }
         }
         Dialog::Mcp => {

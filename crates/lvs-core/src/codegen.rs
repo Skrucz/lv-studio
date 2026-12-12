@@ -21,7 +21,7 @@ pub struct GeneratedFile {
 }
 
 impl GeneratedFile {
-    fn text(path: &str, content: String) -> GeneratedFile {
+    pub(crate) fn text(path: &str, content: String) -> GeneratedFile {
         GeneratedFile { path: path.to_string(), content: content.into_bytes(), overwrite: true }
     }
     pub fn as_str(&self) -> String {
@@ -225,7 +225,18 @@ impl<'a> Printer<'a> {
 // Files
 // ---------------------------------------------------------------------------------------------
 
+/// Generate the project's export in the language chosen in the export settings (`export.language`).
 pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile>, Vec<String>), String> {
+    match p.export.language.as_str() {
+        "micropython" => crate::mpy::generate(p, project_dir, crate::mpy::Flavor::MicroPython),
+        "circuitpython" => crate::mpy::generate(p, project_dir, crate::mpy::Flavor::CircuitPython),
+        "esphome" => crate::esphome::generate(p, project_dir),
+        _ => generate_c(p, project_dir),
+    }
+}
+
+/// The LVGL C sources, whatever `export.language` says.
+pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile>, Vec<String>), String> {
     let prog = build_program(p);
     let mut warnings = prog.warnings.clone();
     let mut files: Vec<GeneratedFile> = vec![];
@@ -539,7 +550,7 @@ pub fn write_files(files: &[GeneratedFile], out_dir: &Path) -> Result<Vec<String
 
 /// The bytes of a font asset as exported: cut down to the characters the UI uses ([`crate::fontsub`]). Falls back to
 /// the whole font, with a warning, when the font cannot be subset.
-fn subset_font_bytes(a: &Asset, bytes: Vec<u8>, prog: &Program, warnings: &mut Vec<String>) -> Vec<u8> {
+pub(crate) fn subset_font_bytes(a: &Asset, bytes: Vec<u8>, prog: &Program, warnings: &mut Vec<String>) -> Vec<u8> {
     let mut chars = fontsub::base_chars();
     chars.extend(prog.used_chars());
     chars.extend(a.keep_chars.chars());
@@ -556,7 +567,7 @@ fn subset_font_bytes(a: &Asset, bytes: Vec<u8>, prog: &Program, warnings: &mut V
 /// The `lv_conf.h` switches the UI needs (fonts, widgets, features) as macro names, e.g. `LV_FONT_MONTSERRAT_28`,
 /// `LV_USE_QRCODE`. Colour settings are left out. Empty when the project cannot be generated.
 pub fn required_options(p: &Project) -> Vec<String> {
-    let Ok((files, _)) = generate(p, None) else { return vec![] };
+    let Ok((files, _)) = generate_c(p, None) else { return vec![] };
     let target = Target::parse(&p.export.lvgl_version).unwrap_or_else(Target::latest);
     required_lv_conf(p, &build_program(p), &files, &target).into_iter().map(|(n, _, _)| n).filter(|n| n.starts_with("LV_FONT_") || n.starts_with("LV_USE_")).collect()
 }

@@ -13,7 +13,27 @@ const KEYWORDS: &[&str] = &[
     "uint32_t", "size_t", "bool",
 ];
 
-pub fn highlight(src: &str, dark: bool, max_lines: usize) -> LayoutJob {
+const PY_KEYWORDS: &[&str] = &["def", "import", "from", "as", "global", "return", "if", "elif", "else", "for", "in", "while", "not", "is", "and", "or", "pass", "lambda", "None", "True", "False", "try", "except", "class"];
+
+/// What the file is written in (by its name), for the highlighter.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Lang {
+    C,
+    /// `#` starts a comment (Python, YAML, shell).
+    Hash,
+}
+
+impl Lang {
+    pub fn of(path: &str) -> Lang {
+        if path.ends_with(".py") || path.ends_with(".yaml") || path.ends_with(".yml") || path.ends_with(".md") || path.ends_with("CMakeLists.txt") {
+            Lang::Hash
+        } else {
+            Lang::C
+        }
+    }
+}
+
+pub fn highlight_as(src: &str, dark: bool, max_lines: usize, lang: Lang) -> LayoutJob {
     let (c_text, c_kw, c_str, c_num, c_com, c_pre, c_lv, c_fn) = if dark {
         (
             Color32::from_rgb(0xd0, 0xd3, 0xd8),
@@ -50,7 +70,7 @@ pub fn highlight(src: &str, dark: bool, max_lines: usize) -> LayoutJob {
         }
         let t = line.trim_start();
         if t.starts_with('#') {
-            job.append(line, 0.0, fmt(c_pre));
+            job.append(line, 0.0, fmt(if lang == Lang::Hash { c_com } else { c_pre }));
             job.append("\n", 0.0, fmt(c_text));
             continue;
         }
@@ -59,10 +79,13 @@ pub fn highlight(src: &str, dark: bool, max_lines: usize) -> LayoutJob {
         let mut in_block = false;
         while i < b.len() {
             let c = b[i] as char;
-            if c == '/' && i + 1 < b.len() && b[i + 1] as char == '/' {
+            if lang == Lang::Hash && c == '#' {
                 job.append(&line[i..], 0.0, fmt(c_com));
                 i = b.len();
-            } else if c == '/' && i + 1 < b.len() && b[i + 1] as char == '*' {
+            } else if lang == Lang::C && c == '/' && i + 1 < b.len() && b[i + 1] as char == '/' {
+                job.append(&line[i..], 0.0, fmt(c_com));
+                i = b.len();
+            } else if lang == Lang::C && c == '/' && i + 1 < b.len() && b[i + 1] as char == '*' {
                 let end = line[i + 2..].find("*/").map(|e| i + 2 + e + 2).unwrap_or(b.len());
                 job.append(&line[i..end], 0.0, fmt(c_com));
                 i = end;
@@ -89,7 +112,7 @@ pub fn highlight(src: &str, dark: bool, max_lines: usize) -> LayoutJob {
                 }
                 let word = &line[i..j];
                 let next_paren = line[j..].trim_start().starts_with('(');
-                let col = if KEYWORDS.contains(&word) {
+                let col = if (lang == Lang::C && KEYWORDS.contains(&word)) || (lang == Lang::Hash && PY_KEYWORDS.contains(&word)) {
                     c_kw
                 } else if word.starts_with("LV_") || word.starts_with("lv_") && !next_paren {
                     c_lv
@@ -143,7 +166,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     ui.horizontal(|ui| {
         ui.add_space(8.0);
         ui.label(theme::semibold("Generated code").size(12.5));
-        ui.label(theme::faint(ui, "LVGL 9 · C").size(11.0));
+        let heading = match cx.s.project.export.language.as_str() {
+            "micropython" => "lv_micropython · Python",
+            "circuitpython" => "CircuitPython · Python",
+            "esphome" => "ESPHome · YAML",
+            _ => "LVGL 9 · C",
+        };
+        ui.label(theme::faint(ui, heading).size(11.0));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(8.0);
             if theme::text_button(ui, "Export…", true).clicked() {
@@ -197,7 +226,8 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let mut code_ui = ui.new_child(egui::UiBuilder::new().max_rect(code_rect.shrink2(Vec2::new(10.0, 6.0))));
     let job_ok = cx.ui.code_job.as_ref().map(|(f, r, _)| *f == sel && *r == rev).unwrap_or(false);
     if !job_ok {
-        let job = highlight(&text, ui.visuals().dark_mode, 2500);
+        let lang = Lang::of(names.get(sel).map(|n| n.0.as_str()).unwrap_or(""));
+        let job = highlight_as(&text, ui.visuals().dark_mode, 2500, lang);
         cx.ui.code_job = Some((sel, rev, job));
     }
     let job = cx.ui.code_job.as_ref().map(|(_, _, j)| j.clone()).unwrap();

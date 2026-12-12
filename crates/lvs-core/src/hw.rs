@@ -16,16 +16,50 @@ use serde::{Deserialize, Serialize};
 pub enum Framework {
     EspIdf,
     Arduino,
+    /// MicroPython with LVGL (lvgl_micropython).
+    MicroPython,
+    /// CircuitPython with LVGL (omnipython-lvgl).
+    CircuitPython,
 }
 
 impl Framework {
-    pub const ALL: [Framework; 2] = [Framework::EspIdf, Framework::Arduino];
+    pub const ALL: [Framework; 4] = [Framework::EspIdf, Framework::Arduino, Framework::MicroPython, Framework::CircuitPython];
 
     pub fn label(self) -> &'static str {
         match self {
             Framework::EspIdf => "ESP-IDF",
             Framework::Arduino => "Arduino",
+            Framework::MicroPython => "MicroPython",
+            Framework::CircuitPython => "CircuitPython",
         }
+    }
+
+    /// The export language the UI of a project made with this framework is written in (`export.language`).
+    pub fn language(self) -> &'static str {
+        match self {
+            Framework::EspIdf | Framework::Arduino => "c",
+            Framework::MicroPython => "micropython",
+            Framework::CircuitPython => "circuitpython",
+        }
+    }
+
+    /// The id used on the command line (`lv-studio starter --framework ...`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Framework::EspIdf => "espidf",
+            Framework::Arduino => "arduino",
+            Framework::MicroPython => "micropython",
+            Framework::CircuitPython => "circuitpython",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Framework> {
+        Framework::ALL.into_iter().find(|f| f.id() == id || (*f == Framework::EspIdf && id == "esp-idf"))
+    }
+
+    /// A Python project: no build step for the program, the interpreter runs the files.
+    pub fn is_python(self) -> bool {
+        matches!(self, Framework::MicroPython | Framework::CircuitPython)
     }
 }
 
@@ -373,7 +407,7 @@ pub struct McuDef {
     pub id: &'static str,
     pub name: &'static str,
     pub family: Family,
-    /// Frameworks that can build for it.
+    /// The C frameworks that can build for it (the Python starters are decided in `board_project::python`).
     pub frameworks: &'static [Framework],
     /// ESP-IDF `idf.py set-target` name (empty when ESP-IDF does not apply).
     pub idf_target: &'static str,

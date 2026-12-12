@@ -156,6 +156,16 @@ impl App {
                 prompt: true,
             })),
             Some("shortcuts") => self.ui.dialog = Some(Dialog::Shortcuts),
+            Some("language") => self.ui.dialog = Some(Dialog::ChooseLanguage("c".into())),
+            // `LVS_DIALOG=starter:<board id>` offers the starter project of that catalog board
+            Some(d) if d.starts_with("starter:") => {
+                self.ui.dialog = Some(Dialog::StarterProject(StarterForm {
+                    framework: lvs_core::hw::Framework::MicroPython,
+                    board: d[8..].into(),
+                    parent: settings::documents_dir(),
+                    prompt: false,
+                }));
+            }
             _ => {}
         }
         if var("LVS_CMDK").is_some() {
@@ -229,6 +239,11 @@ pub fn create_project(cx: &mut Cx, form: &NewProjectForm) {
     if let Some(f) = cx.s.project.screens.first().map(|s| s.id) {
         cx.s.select(f);
     }
+    // a language chosen before is the one new projects start with
+    if lvs_core::LANGUAGES.iter().any(|(id, _)| *id == cx.set.export_language) {
+        let l = cx.set.export_language.clone();
+        cx.s.project.export.set_language(&l);
+    }
     // custom hardware: remember it in the project (its size is the project's size)
     if board.custom_size {
         if let Some(mut hw) = form.hw.clone() {
@@ -252,8 +267,13 @@ pub fn create_project(cx: &mut Cx, form: &NewProjectForm) {
 fn starter_form(cx: &Cx, board: &str, prompt: bool) -> StarterForm {
     let last = std::path::PathBuf::from(&cx.set.last_starter_dir);
     let parent = if !cx.set.last_starter_dir.is_empty() && last.is_dir() { last } else { settings::documents_dir() };
+    // the language the user works in (the project's, else the one they chose last) picks the framework offered first
+    let wanted = if cx.s.project.export.language_chosen { cx.s.project.export.language.clone() } else { cx.set.export_language.clone() };
     let framework = lvs_core::board_project::target(board, &cx.s.project.display)
-        .and_then(|t| lvs_core::board_project::available(&t.hw).first().copied())
+        .and_then(|t| {
+            let avail = lvs_core::board_project::available(&t.hw);
+            avail.iter().find(|f| f.language() == wanted).or(avail.first()).copied()
+        })
         .unwrap_or(lvs_core::hw::Framework::EspIdf);
     StarterForm { framework, board: board.to_string(), parent, prompt }
 }
@@ -695,6 +715,7 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 cx.ui.after_save = None;
             }
         }
+        Action::ExportCode if ask_export_language(cx) => {}
         #[cfg(target_arch = "wasm32")]
         Action::ExportCode => web_export(cx),
         #[cfg(not(target_arch = "wasm32"))]
@@ -855,7 +876,20 @@ fn web_save(cx: &mut Cx) {
     }
 }
 
-/// Browser "Export C code": generate the files and download them as one zip.
+/// The first time a project is exported, ask what it should produce (C, MicroPython, CircuitPython or ESPHome). The
+/// answer is stored in the project and remembered as the editor's default for new projects. Returns true when the
+/// question was opened: the export continues from the dialog.
+fn ask_export_language(cx: &mut Cx) -> bool {
+    if !cx.s.project.export.needs_language_choice() {
+        return false;
+    }
+    let remembered = cx.set.export_language.clone();
+    let start = if lvs_core::LANGUAGES.iter().any(|(id, _)| *id == remembered) { remembered } else { "c".to_string() };
+    cx.ui.dialog = Some(Dialog::ChooseLanguage(start));
+    true
+}
+
+/// Browser "Export code": generate the files and download them as one zip.
 #[cfg(target_arch = "wasm32")]
 fn web_export(cx: &mut Cx) {
     let base = cx.s.project_dir();
@@ -1107,7 +1141,7 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
                 ui.close();
             }
             ui.separator();
-            if ui.button(format!("{}  Export C code…       Ctrl+E", icons::CODE_XML)).clicked() {
+            if ui.button(format!("{}  Export code…           Ctrl+E", icons::CODE_XML)).clicked() {
                 cx.acts.push(Action::ExportCode);
                 ui.close();
             }
@@ -1273,7 +1307,7 @@ fn toolbar(ui: &mut Ui, cx: &mut Cx) {
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            if theme::text_button(ui, &format!("{}  Export", icons::CODE_XML), true).on_hover_text("Generate LVGL C code (Ctrl+E)").clicked() {
+            if theme::text_button(ui, &format!("{}  Export", icons::CODE_XML), true).on_hover_text("Generate the code: C, MicroPython, CircuitPython or ESPHome (Ctrl+E)").clicked() {
                 cx.acts.push(Action::ExportCode);
             }
             let sim = cx.ui.sim_active;
@@ -1482,7 +1516,7 @@ fn command_palette(ctx: &egui::Context, cx: &mut Cx) {
         a("Open example: Forge X1 3D printer", "", Action::OpenExample(0)),
         a("Open example: Thermostat", "", Action::OpenExample(1)),
         a("Open example: Widget gallery", "", Action::OpenExample(2)),
-        a("Export C code…", "Ctrl+E", Action::ExportCode),
+        a("Export code…", "Ctrl+E", Action::ExportCode),
         a("Export screen as PNG…", "", Action::ExportScreenPng),
         a("Create starter project (ESP-IDF / Arduino)…", "", Action::StarterProject),
         a("Run simulator", "F5", Action::ToggleSim),

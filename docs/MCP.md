@@ -418,11 +418,12 @@ Configure the LVGL theme.
 
 #### `set_export`
 
-Configure code export (out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for).
+Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for).
 
 | argument | | description |
 |---|---|---|
 | `lvgl_version` | string |  |
+| `language` | string |  |
 | `build_system` | string |  |
 | `lvgl_component` | string |  |
 | `out_dir` | string | Export folder, relative to the project file or absolute (the editor remembers its choice here) |
@@ -487,7 +488,7 @@ Delete a component definition (instances are detached first).
 
 #### `generate_code`
 
-Generate the LVGL 9 C source for the project. Returns the file list; pass `file` to read one file's content.
+Generate the code for the project: LVGL 9 C by default, MicroPython (lv_micropython), CircuitPython (omnipython-lvgl firmware) or ESPHome YAML when set_export `language` says so. Returns the file list; pass `file` to read one file's content.
 
 | argument | | description |
 |---|---|---|
@@ -495,7 +496,7 @@ Generate the LVGL 9 C source for the project. Returns the file list; pass `file`
 
 #### `export_code`
 
-Write the generated C code to a directory on disk.
+Write the generated code (C, MicroPython, CircuitPython or ESPHome YAML, see set_export `language`) to a directory on disk.
 
 | argument | | description |
 |---|---|---|
