@@ -85,7 +85,7 @@ The packaging itself lives in `packaging/` and can be run locally on the matchin
 
 | file | builds | needs |
 |---|---|---|
-| `packaging/linux/build-packages.sh VERSION BINARY OUT_DIR` | `.deb`, `.rpm`, `.AppImage` | `dpkg-deb`, `rpmbuild`, `curl` |
+| `packaging/linux/build-packages.sh VERSION BINARY OUT_DIR` | `.deb`, `.rpm`, `.AppImage` | `dpkg-deb`, `rpmbuild`, `curl`; for AppImage, `libxkbcommon-x11-0` and `libxcb-xkb1` on Debian/Ubuntu |
 | `packaging/macos/build-dmg.sh VERSION BINARY OUT.dmg` | `.dmg` with an ad-hoc signed `LV Studio.app` | macOS (`sips`, `iconutil`, `hdiutil`, `codesign`) |
 | `packaging/windows/installer.nsi` | per-user setup `.exe` | [NSIS](https://nsis.sourceforge.io) (`makensis`) |
 | `packaging/windows/build-portable.ps1 -Version V -Binary EXE -Out ZIP` | portable `.zip` (program, icon, licence, examples) | PowerShell (`pwsh` or Windows PowerShell) |
