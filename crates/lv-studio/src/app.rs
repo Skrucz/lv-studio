@@ -59,7 +59,8 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, path: Option<PathBuf>) -> App {
         theme::install_fonts(&cc.egui_ctx);
         let set = Settings::load();
-        theme::apply(&cc.egui_ctx, set.dark_ui);
+        let dark = set.prefers_dark(false);
+        theme::apply(&cc.egui_ctx, dark);
         let path_given_flag = path.is_some();
         let mut session = match path.as_ref().map(|p| Session::open(p)) {
             Some(Ok(s)) => s,
@@ -78,7 +79,7 @@ impl App {
         }
         let session = Arc::new(Mutex::new(session));
         let preview = Preview::new(&cc.egui_ctx);
-        let mut app = App { session, ui: UiState::default(), preview, set, mcp: Mcp { #[cfg(not(target_arch = "wasm32"))] server: None, #[cfg(not(target_arch = "wasm32"))] http: None, error: None }, nonce: 0, dark_applied: Some(true) };
+        let mut app = App { session, ui: UiState::default(), preview, set, mcp: Mcp { #[cfg(not(target_arch = "wasm32"))] server: None, #[cfg(not(target_arch = "wasm32"))] http: None, error: None }, nonce: 0, dark_applied: Some(dark) };
         if let Some(p) = path {
             app.set.add_recent(&p);
         }
@@ -133,7 +134,7 @@ impl App {
             self.set.bottom_open = true;
         }
         if var("LVS_LIGHT").is_some() {
-            self.set.dark_ui = false;
+            self.set.dark_ui = Some(false);
         }
         match var("LVS_DIALOG").as_deref() {
             Some("mcp") => self.ui.dialog = Some(Dialog::Mcp),
@@ -380,9 +381,10 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
-        if self.dark_applied != Some(self.set.dark_ui) {
-            theme::apply(&ctx, self.set.dark_ui);
-            self.dark_applied = Some(self.set.dark_ui);
+        let dark = self.set.prefers_dark(ctx.input(|i| i.raw.system_theme == Some(egui::Theme::Dark)));
+        if self.dark_applied != Some(dark) {
+            theme::apply(&ctx, dark);
+            self.dark_applied = Some(dark);
         }
         let session = self.session.clone();
         let mut guard = session.lock().unwrap_or_else(|e| e.into_inner());
@@ -808,7 +810,7 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
         }
         Action::Quit | Action::ToggleMcp => {}
         Action::ToggleTheme => {
-            cx.set.dark_ui = !cx.set.dark_ui;
+            cx.set.dark_ui = Some(!ctx.global_style().visuals.dark_mode);
             cx.set.save();
         }
         Action::Toast(t, err) => {
@@ -1209,8 +1211,13 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
             ui.checkbox(&mut cx.set.show_bounds, "Widget bounds");
             ui.checkbox(&mut cx.set.bottom_open, "Console / problems");
             ui.separator();
-            if ui.button(if cx.set.dark_ui { "Switch to light interface" } else { "Switch to dark interface" }).clicked() {
+            if ui.button(if ui.visuals().dark_mode { "Switch to light interface" } else { "Switch to dark interface" }).clicked() {
                 cx.acts.push(Action::ToggleTheme);
+                ui.close();
+            }
+            if cx.set.dark_ui.is_some() && ui.button("Use system interface theme").clicked() {
+                cx.set.dark_ui = None;
+                cx.set.save();
                 ui.close();
             }
         });
