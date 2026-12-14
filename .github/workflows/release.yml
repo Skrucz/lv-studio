@@ -51,7 +51,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked -p lv-studio
       - name: Test the interface theme setting
-        run: cargo test --locked -p lv-studio settings::tests
+        run: cargo test --release --locked -p lv-studio settings::tests
       - name: Smoke test
         run: |
           BIN=target/release/lv-studio
