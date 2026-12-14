@@ -6,6 +6,8 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/release.yml", "packaging/linux/**"]
   workflow_dispatch:
     inputs:
       only:
@@ -13,6 +15,10 @@ on:
         type: choice
         default: all
         options: [all, linux, macos, windows]
+      publish_version:
+        description: "Release version to publish from main (e.g. v0.4.1). Leave blank to build only."
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -39,7 +45,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libclang-dev pkg-config rpm \
-            libxkbcommon-dev libwayland-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+            libxkbcommon-dev libxkbcommon-x11-0 libxcb-xkb1 xvfb xauth x11-utils \
+            libwayland-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked -p lv-studio
@@ -53,6 +60,40 @@ jobs:
           test -s "$RUNNER_TEMP/render/home.png"
       - name: Packages
         run: packaging/linux/build-packages.sh "${{ steps.v.outputs.version }}" target/release/lv-studio dist
+      - name: Check the AppImage opens a window on X11
+        run: |
+          APPIMAGE="$PWD/dist/LV-Studio-x86_64.AppImage"
+          (
+            cd "$(mktemp -d)"
+            "$APPIMAGE" --appimage-extract 'usr/lib/*' >/dev/null
+            for lib in libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1; do
+              test -s "squashfs-root/usr/lib/$lib"
+            done
+          )
+          export XDG_CONFIG_HOME="$(mktemp -d)"
+          unset WAYLAND_DISPLAY
+          export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a -s '-screen 0 1600x1000x24' bash -eu <<'SMOKE_TEST'
+          dist/LV-Studio-x86_64.AppImage --appimage-extract-and-run >"$RUNNER_TEMP/appimage.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; cat "$RUNNER_TEMP/appimage.log"' EXIT
+          for attempt in {1..30}; do
+            kill -0 "$pid" 2>/dev/null || exit 1
+            # The editor changes its title to "<project name> — LV Studio" on the first frame.
+            windows=$(xwininfo -root -tree)
+            for window in $(awk '/LV Studio":/ {print $1}' <<<"$windows"); do
+              if xwininfo -id "$window" 2>/dev/null | grep -q "Map State: IsViewable"; then
+                printf '%s\n' "$windows" | grep -F "$window "
+                echo "LV Studio opened a visible X11 window"
+                exit 0
+              fi
+            done
+            sleep 1
+          done
+          xwininfo -root -tree >&2 || true
+          echo "LV Studio did not open a visible X11 window" >&2
+          exit 1
+          SMOKE_TEST
       - name: Check the packages
         run: |
           dpkg-deb --info dist/lv-studio-linux-x86_64.deb
@@ -67,7 +108,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    if: github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'macos'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'macos')
     name: macOS ${{ matrix.arch }} (dmg)
     runs-on: macos-latest
     strategy:
@@ -119,7 +160,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    if: github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'windows'
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'windows')
     name: Windows (installer, portable zip)
     runs-on: windows-latest
     env:
@@ -194,7 +235,7 @@ jobs:
 
   release:
     name: Publish release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.only == 'all' && inputs.publish_version != '')
     needs: [linux, macos, windows]
     runs-on: ubuntu-latest
     permissions:
@@ -211,7 +252,22 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
+          PUBLISH_VERSION: ${{ inputs.publish_version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "LV Studio ${GITHUB_REF_NAME#v}" \
+          TAG=$GITHUB_REF_NAME
+          TARGET=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            TAG=v$VERSION
+            if [[ "$PUBLISH_VERSION" != "$TAG" || ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Requested release must match the workspace version ($TAG)" >&2; exit 1
+            fi
+            EXISTING=$(git ls-remote --refs origin "refs/tags/$TAG")
+            if [[ -n "$EXISTING" ]]; then
+              echo "Tag $TAG already exists; refusing to publish against it" >&2; exit 1
+            fi
+            TARGET=(--target "$GITHUB_SHA")
+          fi
+          gh release create "$TAG" dist/* "${TARGET[@]}" \
+            --title "LV Studio ${TAG#v}" \
             --notes-file .github/release-notes.md
