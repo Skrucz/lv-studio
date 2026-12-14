@@ -112,9 +112,13 @@ APPRUN
       UPDATE_ARGS=(-u "$APPIMAGE_UPDATE_INFO")
     fi
     IMAGE="$OUT/LV-Studio-x86_64.AppImage"
-    ARCH=x86_64 "$TOOL" --appimage-extract-and-run --no-appstream "${UPDATE_ARGS[@]}" "$A" "$IMAGE" >/dev/null
+    # appimagetool calls zsyncmake without -o, so the sidecar is written in its working directory.
+    (
+      cd "$OUT"
+      ARCH=x86_64 "$TOOL" --appimage-extract-and-run --no-appstream "${UPDATE_ARGS[@]}" "$A" "${IMAGE##*/}" >/dev/null
+    )
     if [ "${#UPDATE_ARGS[@]}" -ne 0 ]; then
-      test -s "$IMAGE.zsync"
+      test -s "$IMAGE.zsync" || { echo "Missing AppImage update file: $IMAGE.zsync" >&2; exit 1; }
     fi
     echo "built $OUT/LV-Studio-x86_64.AppImage" ;;
   *) echo "unknown package kind: $kind" >&2; exit 1 ;;
