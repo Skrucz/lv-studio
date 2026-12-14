@@ -15,6 +15,10 @@ on:
         type: choice
         default: all
         options: [all, linux, macos, windows]
+      publish_version:
+        description: "Release version to publish from main (e.g. v0.4.1). Leave blank to build only."
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -231,7 +235,7 @@ jobs:
 
   release:
     name: Publish release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.only == 'all' && inputs.publish_version != '')
     needs: [linux, macos, windows]
     runs-on: ubuntu-latest
     permissions:
@@ -248,7 +252,22 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
+          PUBLISH_VERSION: ${{ inputs.publish_version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "LV Studio ${GITHUB_REF_NAME#v}" \
+          TAG=$GITHUB_REF_NAME
+          TARGET=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            TAG=v$VERSION
+            if [[ "$PUBLISH_VERSION" != "$TAG" || ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Requested release must match the workspace version ($TAG)" >&2; exit 1
+            fi
+            EXISTING=$(git ls-remote --refs origin "refs/tags/$TAG")
+            if [[ -n "$EXISTING" ]]; then
+              echo "Tag $TAG already exists; refusing to publish against it" >&2; exit 1
+            fi
+            TARGET=(--target "$GITHUB_SHA")
+          fi
+          gh release create "$TAG" dist/* "${TARGET[@]}" \
+            --title "LV Studio ${TAG#v}" \
             --notes-file .github/release-notes.md
