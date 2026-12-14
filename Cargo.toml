@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/lvgl-sys", "crates/lvs-core", "crates/lvs-sim", "crates/lvs-mcp", "crates/lv-studio"]
 
 [workspace.package]
-version = "0.4.1"
+version = "0.4.2"
 edition = "2021"
 license = "MIT"
 
