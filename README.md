@@ -55,7 +55,7 @@ Download the installer for your system from the [latest release](https://github.
 | **Windows** 10/11, portable (no install) | [`LV-Studio-Windows-x64-portable.zip`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-Windows-x64-portable.zip) |
 | **macOS** Apple silicon (M1 and later) | [`LV-Studio-macOS-arm64.dmg`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-macOS-arm64.dmg) |
 | **macOS** Intel | [`LV-Studio-macOS-x86_64.dmg`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-macOS-x86_64.dmg) |
-| **Linux** any distribution | [`LV-Studio-x86_64.AppImage`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-x86_64.AppImage) |
+| **Linux** x86-64 (glibc 2.35+) | [`LV-Studio-x86_64.AppImage`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-x86_64.AppImage) |
 | **Linux** Debian, Ubuntu, Mint | [`lv-studio-linux-x86_64.deb`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/lv-studio-linux-x86_64.deb) |
 | **Linux** Fedora, RHEL, openSUSE | [`lv-studio-linux-x86_64.rpm`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/lv-studio-linux-x86_64.rpm) |
 
@@ -79,7 +79,7 @@ click **Open Anyway**. From a terminal: `xattr -dr com.apple.quarantine "/Applic
 ### Linux
 
 ```bash
-# AppImage: runs anywhere, nothing to install (Ubuntu 22.04+ needs libfuse2: sudo apt install libfuse2)
+# AppImage: no installer; reads the system graphics libraries
 chmod +x LV-Studio-x86_64.AppImage && ./LV-Studio-x86_64.AppImage
 
 # Debian / Ubuntu / Mint
@@ -89,7 +89,12 @@ sudo apt install ./lv-studio-linux-x86_64.deb
 sudo dnf install ./lv-studio-linux-x86_64.rpm
 ```
 
-The packages are built on Ubuntu 22.04 and need glibc 2.35 or newer. Your distribution's `.desktop` launcher, icon and
+The packages are built on Ubuntu 22.04 and need glibc 2.35 or newer (e.g. Ubuntu 22.04+ or Debian 12+).
+The AppImage uses the host's glibc and graphics stack, so it is not for musl-only distributions such as Alpine.
+If FUSE is unavailable, launch with `./LV-Studio-x86_64.AppImage --appimage-extract-and-run`.
+Builds with the matching `.AppImage.zsync` release asset support AppImageUpdate; they do not update automatically.
+
+The editor follows the system theme when available (light otherwise). Use **View** to choose light or dark, or to return to the system theme. Your distribution's `.desktop` launcher, icon and
 `.lvstudio` file association are installed with the deb and rpm.
 
 > **Platform status:** developed and tested on Linux. The Windows and macOS builds are compiled and smoke-tested on
