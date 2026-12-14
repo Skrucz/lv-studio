@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
 pub struct Settings {
-    pub dark_ui: bool,
+    /// None follows the system (or light if the system does not report a preference).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dark_ui: Option<bool>,
     pub recent: Vec<String>,
     pub mcp_enabled: bool,
     pub mcp_port: u16,
@@ -29,7 +31,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            dark_ui: true,
+            dark_ui: None,
             recent: vec![],
             mcp_enabled: true,
             mcp_port: 7421,
@@ -67,6 +69,10 @@ fn path() -> Option<PathBuf> {
 }
 
 impl Settings {
+    pub fn prefers_dark(&self, system_dark: bool) -> bool {
+        self.dark_ui.unwrap_or(system_dark)
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load() -> Settings {
         path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
@@ -107,4 +113,25 @@ impl Settings {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn recovery_path() -> Option<PathBuf> {
     dirs::cache_dir().map(|d| d.join("lv-studio").join("recovery.lvstudio"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Settings;
+
+    #[test]
+    fn interface_theme_follows_system_by_default() {
+        let settings: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!settings.prefers_dark(false));
+        assert!(settings.prefers_dark(true));
+    }
+
+    #[test]
+    fn interface_theme_retains_existing_overrides() {
+        for dark in [false, true] {
+            let settings: Settings = serde_json::from_value(serde_json::json!({"dark_ui": dark})).unwrap();
+            assert_eq!(settings.prefers_dark(!dark), dark);
+            assert_eq!(serde_json::to_value(settings).unwrap()["dark_ui"], serde_json::json!(dark));
+        }
+    }
 }

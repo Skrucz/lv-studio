@@ -5,7 +5,8 @@
 #   usage: build-packages.sh VERSION PATH/TO/lv-studio OUT_DIR [deb] [rpm] [appimage]
 #
 # Needs dpkg-deb (deb), rpmbuild (rpm) and curl (AppImage: downloads appimagetool). Set GLIBC_MIN to the
-# glibc version of the machine that built the binary (default 2.35, Ubuntu 22.04).
+# maximum glibc requirement to allow (default 2.35, Ubuntu 22.04). AppImage needs readelf.
+# Set APPIMAGE_UPDATE_INFO to embed an update channel and generate a .zsync file (needs zsyncmake).
 set -euo pipefail
 
 VERSION=$1; BIN=$2; OUT=$3; shift 3
@@ -87,6 +88,14 @@ CONTROL
         cp -R "/usr/share/licenses/$package" "$A/usr/share/licenses/"
       fi
     done
+    # Check the executable and the bundled libraries, not just the build host's glibc.
+    NEEDED_GLIBC=$(LC_ALL=C readelf --version-info --wide "$A/usr/bin/lv-studio" "$A"/usr/lib/*.so.* |
+      grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sed 's/^GLIBC_//' | sort -V | tail -n 1)
+    if [ "$(printf '%s\n' "$NEEDED_GLIBC" "$GLIBC_MIN" | sort -V | tail -n 1)" != "$GLIBC_MIN" ]; then
+      echo "AppImage needs glibc $NEEDED_GLIBC; expected at most $GLIBC_MIN" >&2
+      exit 1
+    fi
+    echo "AppImage requires glibc $NEEDED_GLIBC or newer"
     cat > "$A/AppRun" <<'APPRUN'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
@@ -97,7 +106,20 @@ APPRUN
     TOOL=$WORK/appimagetool
     curl -fsSL -o "$TOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
     chmod +x "$TOOL"
-    ARCH=x86_64 "$TOOL" --appimage-extract-and-run --no-appstream "$A" "$OUT/LV-Studio-x86_64.AppImage" >/dev/null
+    UPDATE_ARGS=()
+    if [ -n "${APPIMAGE_UPDATE_INFO:-}" ]; then
+      command -v zsyncmake >/dev/null || { echo 'Install zsync to generate the update sidecar' >&2; exit 1; }
+      UPDATE_ARGS=(-u "$APPIMAGE_UPDATE_INFO")
+    fi
+    IMAGE="$OUT/LV-Studio-x86_64.AppImage"
+    # appimagetool calls zsyncmake without -o, so the sidecar is written in its working directory.
+    (
+      cd "$OUT"
+      ARCH=x86_64 "$TOOL" --appimage-extract-and-run --no-appstream "${UPDATE_ARGS[@]}" "$A" "${IMAGE##*/}" >/dev/null
+    )
+    if [ "${#UPDATE_ARGS[@]}" -ne 0 ]; then
+      test -s "$IMAGE.zsync" || { echo "Missing AppImage update file: $IMAGE.zsync" >&2; exit 1; }
+    fi
     echo "built $OUT/LV-Studio-x86_64.AppImage" ;;
   *) echo "unknown package kind: $kind" >&2; exit 1 ;;
   esac

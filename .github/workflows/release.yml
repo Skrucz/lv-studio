@@ -45,11 +45,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libclang-dev pkg-config rpm \
-            libxkbcommon-dev libxkbcommon-x11-0 libxcb-xkb1 xvfb xauth x11-utils \
+            libxkbcommon-dev libxkbcommon-x11-0 libxcb-xkb1 xvfb xauth x11-utils binutils zsync \
             libwayland-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
       - run: rustup toolchain install stable --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked -p lv-studio
+      - name: Test the interface theme setting
+        run: cargo test --release --locked -p lv-studio settings::tests
       - name: Smoke test
         run: |
           BIN=target/release/lv-studio
@@ -59,7 +61,16 @@ jobs:
           "$BIN" render examples/thermostat.lvstudio -o "$RUNNER_TEMP/render"
           test -s "$RUNNER_TEMP/render/home.png"
       - name: Packages
+        env:
+          APPIMAGE_UPDATE_INFO: ${{ github.repository == 'georgewoodall82/lv-studio' && 'gh-releases-zsync|georgewoodall82|lv-studio|latest|LV-Studio-x86_64.AppImage.zsync' || '' }}
         run: packaging/linux/build-packages.sh "${{ steps.v.outputs.version }}" target/release/lv-studio dist
+      - name: Verify the AppImage update files
+        if: github.repository == 'georgewoodall82/lv-studio'
+        run: |
+          IMG=dist/LV-Studio-x86_64.AppImage
+          test -s "$IMG.zsync"
+          test "$("$IMG" --appimage-updateinformation)" = 'gh-releases-zsync|georgewoodall82|lv-studio|latest|LV-Studio-x86_64.AppImage.zsync'
+          grep -Fx 'Filename: LV-Studio-x86_64.AppImage' "$IMG.zsync"
       - name: Check the AppImage opens a window on X11
         run: |
           APPIMAGE="$PWD/dist/LV-Studio-x86_64.AppImage"
