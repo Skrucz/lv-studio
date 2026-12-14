@@ -1,4 +1,4 @@
-<h1 align="center"><span>LV</span> Studio</h1>
+# LV Studio
 
 <p align="center"><b>A visual UI designer for <a href="https://lvgl.io">LVGL</a> — in Rust.</b><br>
 Drag, style and wire up embedded UIs on a canvas that is rendered by the <i>real</i> LVGL library,<br>
