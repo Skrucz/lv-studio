@@ -94,8 +94,9 @@ The AppImage uses the host's glibc and graphics stack, so it is not for musl-onl
 If FUSE is unavailable, launch with `./LV-Studio-x86_64.AppImage --appimage-extract-and-run`.
 Builds with the matching `.AppImage.zsync` release asset support AppImageUpdate; they do not update automatically.
 
-The editor follows the system theme when available (light otherwise). Use **View** to choose light or dark, or to return to the system theme. Your distribution's `.desktop` launcher, icon and
-`.lvstudio` file association are installed with the deb and rpm.
+The deb and rpm install the `.desktop` launcher, icon, and `.lvstudio` file association.
+
+The editor follows the system theme when available (light otherwise). Use **View** to choose light or dark, or to return to the system theme.
 
 > **Platform status:** developed and tested on Linux. The Windows and macOS builds are compiled and smoke-tested on
 > every release (command line export and render), but they have had little testing with the graphical editor on real
