@@ -61,9 +61,36 @@ CONTROL
     A=$WORK/LV-Studio.AppDir; stage "$A"
     cp "$ROOT/packaging/icons/lv-studio-256.png" "$A/lv-studio.png"; cp "$A/lv-studio.png" "$A/.DirIcon"
     cp "$ROOT/packaging/lv-studio.desktop" "$A/lv-studio.desktop"
+    # winit loads the XKB libraries at runtime, so ldd on lv-studio won't list them.
+    # Keep glibc, libxcb itself and the graphics stack on the host.
+    mkdir -p "$A/usr/lib"
+    for lib in libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1; do
+      src=$(ldconfig -p | awk -v lib="$lib" '$1 == lib && /x86-64/ && !found {print $NF; found=1}')
+      if [ -z "$src" ] || [ ! -r "$src" ]; then
+        echo "Missing $lib (on Debian/Ubuntu install libxkbcommon-x11-0 and libxcb-xkb1)" >&2
+        exit 1
+      fi
+      install -m644 "$src" "$A/usr/lib/$lib"
+    done
+    ln -s libxkbcommon.so.0 "$A/usr/lib/libxkbcommon.so"
+    ln -s libxkbcommon-x11.so.0 "$A/usr/lib/libxkbcommon-x11.so"
+    for package in libxkbcommon0 libxkbcommon-x11-0 libxcb-xkb1; do
+      notice="/usr/share/doc/$package/copyright"
+      if [ -r "$notice" ]; then
+        install -Dm644 "$notice" "$A/usr/share/doc/$package/copyright"
+      fi
+    done
+    # RPM-based build hosts normally keep the same notices here instead.
+    for package in libxkbcommon libxkbcommon-x11 libxcb; do
+      if [ -d "/usr/share/licenses/$package" ]; then
+        mkdir -p "$A/usr/share/licenses"
+        cp -R "/usr/share/licenses/$package" "$A/usr/share/licenses/"
+      fi
+    done
     cat > "$A/AppRun" <<'APPRUN'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
+export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$HERE/usr/bin/lv-studio" "$@"
 APPRUN
     chmod +x "$A/AppRun"
