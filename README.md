@@ -58,6 +58,7 @@ Download the installer for your system from the [latest release](https://github.
 | **Linux** x86-64 (glibc 2.35+) | [`LV-Studio-x86_64.AppImage`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-x86_64.AppImage) |
 | **Linux** Debian, Ubuntu, Mint | [`lv-studio-linux-x86_64.deb`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/lv-studio-linux-x86_64.deb) |
 | **Linux** Fedora, RHEL, openSUSE | [`lv-studio-linux-x86_64.rpm`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/lv-studio-linux-x86_64.rpm) |
+| **Linux** (any distro with snapd) | [Snap Store](https://snapcraft.io/lv-studio) — `sudo snap install lv-studio` |
 
 ### Windows
 
@@ -87,6 +88,9 @@ sudo apt install ./lv-studio-linux-x86_64.deb
 
 # Fedora / RHEL / openSUSE
 sudo dnf install ./lv-studio-linux-x86_64.rpm
+
+# Snap (any distro with snapd)
+sudo snap install lv-studio
 ```
 
 The packages are built on Ubuntu 22.04 and need glibc 2.35 or newer (e.g. Ubuntu 22.04+ or Debian 12+).
@@ -94,7 +98,7 @@ The AppImage uses the host's glibc and graphics stack, so it is not for musl-onl
 If FUSE is unavailable, launch with `./LV-Studio-x86_64.AppImage --appimage-extract-and-run`.
 Builds with the matching `.AppImage.zsync` release asset support AppImageUpdate; they do not update automatically.
 
-The deb and rpm install the `.desktop` launcher, icon, and `.lvstudio` file association.
+The deb, rpm and snap install the `.desktop` launcher, icon, and `.lvstudio` file association.
 
 The editor follows the system theme when available (light otherwise). Use **View** to choose light or dark, or to return to the system theme.
 
@@ -106,7 +110,7 @@ The editor follows the system theme when available (light otherwise). Use **View
 
 ### Command line
 
-The same program is the command line tool. With the deb/rpm or a source build it is on your `PATH` as `lv-studio`; with the AppImage run
+The same program is the command line tool. With the deb/rpm, snap or a source build it is on your `PATH` as `lv-studio`; with the AppImage run
 `./LV-Studio-x86_64.AppImage export ...`; on macOS it is `"/Applications/LV Studio.app/Contents/MacOS/lv-studio"`; on Windows it is
 `"$env:LOCALAPPDATA\Programs\LV Studio\lv-studio.exe"`.
 

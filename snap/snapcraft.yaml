@@ -1,0 +1,94 @@
+name: lv-studio
+title: LV Studio
+summary: Visual UI designer for LVGL with an MCP server for AI agents
+description: |
+  LV Studio is a visual UI designer for LVGL 9. Its canvas is rendered by the
+  real LVGL library, and projects export clean C code for LVGL 9.0 to 9.6,
+  MicroPython, CircuitPython or ESPHome YAML. It includes an MCP server so AI
+  agents can inspect and edit projects.
+license: MIT
+contact: https://github.com/georgewoodall82/lv-studio/issues
+issues: https://github.com/georgewoodall82/lv-studio/issues
+source-code: https://github.com/georgewoodall82/lv-studio
+website: https://georgewoodall82.github.io/lv-studio/
+adopt-info: lv-studio
+
+base: core24
+confinement: strict
+grade: stable
+
+platforms:
+  amd64:
+
+icon: snap/gui/lv-studio.png
+
+apps:
+  lv-studio:
+    command: bin/lv-studio
+    extensions:
+      - gnome
+    desktop: usr/share/applications/lv-studio.desktop
+    plugs:
+      - home
+      - removable-media
+      - network
+      - network-bind
+
+parts:
+  # Snapcraft 9.3's rust plugin validates its build environment against
+  # "rust-deps": without an `after: [rust-deps]` dependency it fails with
+  # "'rustup' not found ... does not depend on a part named 'rust-deps'".
+  # Provide that part (and the stable toolchain in $HOME/.cargo/bin) ourselves.
+  rust-deps:
+    plugin: nil
+    build-packages:
+      - curl
+      - ca-certificates
+    override-build: |
+      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+        sh -s -- -y --profile minimal --default-toolchain stable
+
+  lv-studio:
+    plugin: rust
+    source: .
+    rust-path: [crates/lv-studio]
+    # Depend on rust-deps for cargo/rustc and tell the rust plugin not to use
+    # rustup itself; it validates the toolchain from the dependency directly.
+    after: [rust-deps]
+    rust-channel: none
+    build-packages:
+      - build-essential
+      - libclang-dev
+      - pkg-config
+      - libxkbcommon-dev
+      - libwayland-dev
+      - libgl1-mesa-dev
+      - libx11-dev
+      - libxcursor-dev
+      - libxi-dev
+      - libxrandr-dev
+    stage-packages:
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libxcb-xkb1
+    override-build: |
+      craftctl default
+
+      VERSION=$(awk -F'"' '/^\[workspace\.package\]/{found=1} found && /^version = /{print $2; exit}' "$CRAFT_PROJECT_DIR/Cargo.toml")
+      test -n "$VERSION"
+      craftctl set version="$VERSION"
+
+      install -Dm644 "$CRAFT_PROJECT_DIR/packaging/lv-studio.desktop" \
+        "$CRAFT_PART_INSTALL/usr/share/applications/lv-studio.desktop"
+      # The host's icon theme cannot see the snap's hicolor directory, so point the desktop
+      # entry at the in-snap icon instead of relying on Icon=lv-studio.
+      sed -i 's|^Icon=.*|Icon=${SNAP}/usr/share/icons/hicolor/256x256/apps/lv-studio.png|' \
+        "$CRAFT_PART_INSTALL/usr/share/applications/lv-studio.desktop"
+      for size in 16 32 48 64 128 256 512; do
+        install -Dm644 "$CRAFT_PROJECT_DIR/packaging/icons/lv-studio-$size.png" \
+          "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/${size}x${size}/apps/lv-studio.png"
+      done
+      install -Dm644 "$CRAFT_PROJECT_DIR/packaging/linux/lv-studio-mime.xml" \
+        "$CRAFT_PART_INSTALL/usr/share/mime/packages/lv-studio.xml"
+      install -Dm644 "$CRAFT_PROJECT_DIR/LICENSE" \
+        "$CRAFT_PART_INSTALL/usr/share/doc/lv-studio/LICENSE"

@@ -1,0 +1,113 @@
+name: Snap
+
+# Builds and smoke-tests the snap on pull requests touching the snap packaging, on tags, and on
+# demand. Push a version tag or run it by hand with publish enabled to upload the snap to the
+# Snap Store; store credentials come from the SNAPCRAFT_STORE_CREDENTIALS secret.
+on:
+  pull_request:
+    paths:
+      - "snap/**"
+      - ".github/workflows/snap.yml"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload the built snap and release it to the stable channel"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test snap
+    runs-on: ubuntu-24.04
+    outputs:
+      snap: ${{ steps.build.outputs.snap }}
+      has_store_credentials: ${{ steps.credentials.outputs.available }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "tag $GITHUB_REF_NAME does not match the version $VERSION in Cargo.toml" >&2; exit 1
+          fi
+      - uses: snapcore/action-build@v1
+        id: build
+      - name: Check store credentials
+        id: credentials
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          if [ -n "$SNAPCRAFT_STORE_CREDENTIALS" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snap
+          path: ${{ steps.build.outputs.snap }}
+          if-no-files-found: error
+      - name: Install X11 test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth x11-utils
+      - name: Install and smoke test the snap
+        run: |
+          sudo snap install --dangerous "${{ steps.build.outputs.snap }}"
+          snap connections lv-studio || true
+          BIN=/snap/bin/lv-studio
+          "$BIN" --version
+          "$BIN" validate examples/thermostat.lvstudio
+          mkdir -p "$HOME/snap-out" "$HOME/snap-render"
+          "$BIN" export examples/thermostat.lvstudio -o "$HOME/snap-out"
+          "$BIN" render examples/thermostat.lvstudio -o "$HOME/snap-render"
+          test -s "$HOME/snap-render/home.png"
+      - name: Check the snap opens a window on X11
+        run: |
+          touch "$HOME/.Xauthority"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          unset WAYLAND_DISPLAY
+          xvfb-run -a -f "$HOME/.Xauthority" -s '-screen 0 1600x1000x24' bash -eu <<'SMOKE_TEST'
+          /snap/bin/lv-studio >"$HOME/snap-gui.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; cat "$HOME/snap-gui.log"' EXIT
+          for attempt in {1..30}; do
+            kill -0 "$pid" 2>/dev/null || exit 1
+            # The editor changes its title to "<project name> — LV Studio" on the first frame.
+            windows=$(xwininfo -root -tree)
+            for window in $(awk '/LV Studio":/ {print $1}' <<<"$windows"); do
+              if xwininfo -id "$window" 2>/dev/null | grep -q "Map State: IsViewable"; then
+                printf '%s\n' "$windows" | grep -F "$window "
+                echo "LV Studio opened a visible X11 window"
+                exit 0
+              fi
+            done
+            sleep 1
+          done
+          xwininfo -root -tree >&2 || true
+          echo "LV Studio did not open a visible X11 window" >&2
+          exit 1
+          SMOKE_TEST
+
+  publish:
+    name: Publish to Snap Store
+    if: needs.build.outputs.has_store_credentials == 'true' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish == true))
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: snap
+          path: dist
+      - name: Upload and release on the stable channel
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          sudo snap wait system seed.loaded
+          sudo snap install snapcraft --classic
+          snapcraft upload --release=stable dist/*.snap
