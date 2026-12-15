@@ -22,6 +22,16 @@ pub fn base_chars() -> BTreeSet<char> {
     (0x20u32..0x7F).filter_map(char::from_u32).collect()
 }
 
+/// The characters of `chars` that the font maps to a glyph. Fails for fonts it cannot read (collections, broken files).
+pub fn chars_in_font(data: &[u8], chars: &BTreeSet<char>) -> Result<BTreeSet<char>, String> {
+    if data.starts_with(b"ttcf") {
+        return Err("font collections (.ttc) are not read".into());
+    }
+    let font = FontRef::new(data).map_err(|e| format!("cannot read the font: {e}"))?;
+    let cmap = font.cmap().map_err(|e| format!("the font has no usable cmap table: {e}"))?;
+    Ok(chars.iter().copied().filter(|&c| cmap.map_codepoint(c as u32).map(|g| g != GlyphId::NOTDEF).unwrap_or(false)).collect())
+}
+
 /// The result of subsetting one font.
 #[derive(Debug)]
 pub struct Subset {

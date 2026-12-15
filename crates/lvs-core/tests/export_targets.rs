@@ -255,6 +255,33 @@ fn esphome_files_and_structure() {
 }
 
 #[test]
+fn esphome_font_glyphs_are_only_characters_the_font_has() {
+    // ESPHome rejects a `glyphs` entry the font file lacks ("Font ... is missing N glyphs"), so a character used
+    // with another font (an icon font, a CJK fallback) must not end up in this font's list.
+    let mut p = templates::blank("t", 200, 100);
+    let dir = scratch("esphome-glyphs");
+    std::fs::write(dir.join("Inter.ttf"), std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts/Inter.ttf")).unwrap()).unwrap();
+    let mut font = Asset::new(101, "brand", "font", "Inter.ttf", "auto");
+    font.keep_chars = "ł\u{4E2D}".into(); // Inter has ł, not 中
+    p.assets.push(font);
+    let s = p.screens[0].id;
+    let lb = ops::add_widget(&mut p, s, "label", None).unwrap();
+    ops::set_local_style(p.find_mut(lb).unwrap(), "main", "text_font", Some(serde_json::json!("ttf:brand:20"))).unwrap();
+    p.find_mut(lb).unwrap().props.insert("text".into(), "22° \u{F0595}".into()); // an icon drawn with another font
+    let (files, warnings) = generate(&with_language(p, "esphome", "9.6"), Some(&dir)).unwrap();
+    let ui = text(&files, "ui.yaml");
+    let glyphs = ui.lines().find(|l| l.trim_start().starts_with("glyphs:")).unwrap_or_else(|| panic!("no glyphs:\n{ui}"));
+    for c in ['A', '2', '°', 'ł'] {
+        assert!(glyphs.contains(c), "{c} is in Inter and must be kept: {glyphs}");
+    }
+    for c in ['\u{F0595}', '\u{4E2D}'] {
+        assert!(!glyphs.contains(c), "{c:?} is not in Inter: {glyphs}");
+    }
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn esphome_warns_about_widgets_it_does_not_have() {
     let mut p = templates::blank("t", 320, 240);
     let s = p.screens[0].id;

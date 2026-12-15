@@ -1681,12 +1681,15 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
         match crate::vfs::read(&path) {
             Ok(bytes) => {
                 let bytes = if a.subset { subset_font_bytes(a, bytes, &prog, &mut g.warnings) } else { bytes };
+                let mut all = chars.clone();
+                all.extend(a.keep_chars.chars());
+                // ESPHome rejects a glyph the font file lacks, so list only what this font has (a character used
+                // with another font, such as an icon, is left out). An unreadable font keeps the full list.
+                let all = crate::fontsub::chars_in_font(&bytes, &all).unwrap_or(all);
                 let file = format!("assets/{}.ttf", a.name);
                 if !asset_files.iter().any(|f| f.path == file) {
                     asset_files.push(GeneratedFile { path: file.clone(), content: bytes, overwrite: true });
                 }
-                let mut all = chars.clone();
-                all.extend(a.keep_chars.chars());
                 let glyphs: String = all.into_iter().filter(|c| (*c as u32) >= 0x20 && !(0xE000..=0xF8FF).contains(&(*c as u32))).collect();
                 font_yaml.push(m(vec![("file", Y::S(file)), ("id", Y::P(var.clone())), ("size", num(fd.px)), ("glyphs", Y::S(glyphs))]));
             }

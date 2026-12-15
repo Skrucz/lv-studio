@@ -13,7 +13,7 @@ widget, a property or an action means the same thing everywhere. What differs is
 | Output | `ui.c/h`, one file per screen, helpers, build files | `ui.py`, `ui_helpers.py`, `ui_events.py`, `assets/` | the same files | `ui.yaml` (a package), `device.yaml`, `preview.yaml`, helper headers |
 | Runs on | any LVGL 9 build | [lv_micropython](https://github.com/lvgl/lv_micropython) or [lvgl_micropython](https://github.com/lvgl-micropython/lvgl_micropython) (`import lvgl`) | CircuitPython firmware with the `lvgl` module of [omnipython-lvgl](https://github.com/PyDevices/omnipython-lvgl) | ESPHome's [`lvgl:`](https://esphome.io/components/lvgl/) component |
 | LVGL version | 9.0 – 9.6, your choice | the one your firmware bundles (set it in the export settings; 9.3 for lv_micropython, 9.4 for lvgl_micropython) | 9.6 (what omnipython-lvgl bundles) | 9.6 (what ESPHome bundles) |
-| Custom fonts | TinyTTF, cut down to the used characters | TinyTTF if the firmware binds it, same subsetting | not bound: the default font is used (LVGL `.bin` fonts can be loaded) | ESPHome `font:` with the used characters as `glyphs` |
+| Custom fonts | TinyTTF, cut down to the used characters | TinyTTF if the firmware binds it, same subsetting | not bound: the default font is used (LVGL `.bin` fonts can be loaded) | ESPHome `font:` with the used characters the font has as `glyphs` |
 | Images | C arrays or files | raw pixel files (`assets/*.bin`) or files | the same | ESPHome `image:` entries (`assets/*.png`) |
 | Variables | LVGL subjects | `ui_helpers.Var` objects | the same | `globals` + one refresh `script` per variable |
 | Not exported | | | | chart, scale, calendar, message box (warning in the export) |
