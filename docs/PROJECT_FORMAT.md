@@ -43,6 +43,15 @@ Icons can be mixed with ordinary text: when the UI uses a named glyph (or an ico
 
 A variable's `kind` is `int`, `float` or `string`. A `float` has three decimal places and a `value` within ±2000000. In C it is an integer subject holding thousandths, so that steps such as 0.2 add up exactly and neither `LV_USE_FLOAT` nor a recent LVGL is needed: use `ui_subject_set_float()` / `ui_subject_get_float()` from `ui_helpers.h`. The Python exports and ESPHome hold it as an ordinary float. It binds to label text, arcs, sliders (which show the nearest whole number) and `hidden_if_eq`; `checked`, rollers and dropdowns need an `int`.
 
+A component with `export_function: true` (default `false`, omitted from the file when off) is also exported as a C function that creates one more copy of it at run time, as often as needed. `ui_components.h` / `ui_components.c` (included by `ui.h`) then have, for a component `<name>` and the export prefix `ui`:
+
+```c
+typedef struct { lv_obj_t * root; /* one member per widget, chart series included */ } ui_<name>_t;
+void ui_<name>_create(lv_obj_t * parent, ui_<name>_t * out);
+```
+
+It works in the C export only; the MicroPython, CircuitPython and ESPHome exports skip it with a warning. Actions on the component's widgets are not part of the function (the export warns about each).
+
 ## Theme and component bundles
 
 Themes and components can be shared between projects as self-contained JSON bundles: `.lvtheme` (one theme) and `.lvcomp` (one component). Both have `"format": 1` and a `"kind"` (`"theme"` or `"component"`); imports reject unknown formats and the wrong kind. Names that collide with what the project already has are renamed (with a numeric suffix) and references are rewritten. Assets travel inside the bundle as base64 so the file is portable; on import they are written to the project's `assets/` folder (the project must be saved first if new assets have to be written).
@@ -66,6 +75,7 @@ Exporting a theme can leave out the shared styles (`include_styles: false`); the
 {
   "format": 1, "kind": "component", "name": "card",
   "root": { /* widget tree */ },
+  "export_function": true,   // omitted when off
   "styles": [ /* shared styles used by the subtree, including their blocks */ ],
   "variables": [ { "name": "temp", "kind": "int", "value": 21 } ],
   "animations": [ { "name": "pulse", "steps": [ /* … */ ], "on_screen_load": "" } ],

@@ -246,7 +246,13 @@ impl McpServer {
                     "styles": p.styles.iter().map(|x| json!({"name": x.name, "properties": x.props, "blocks": x.blocks})).collect::<Vec<_>>(),
                     "variables": p.variables.iter().map(|v| json!({"name": v.name, "kind": v.kind, "value": v.value})).collect::<Vec<_>>(),
                     "assets": p.assets.iter().map(|a| json!({"name": a.name, "kind": a.kind, "path": a.path, "glyphs": a.glyphs})).collect::<Vec<_>>(),
-                    "components": p.components.iter().map(|c| json!({"name": c.name, "kind": c.root.kind})).collect::<Vec<_>>(),
+                    "components": p.components.iter().map(|c| {
+                        let mut v = json!({"name": c.name, "kind": c.root.kind});
+                        if c.export_function {
+                            v["export_function"] = json!(true);
+                        }
+                        v
+                    }).collect::<Vec<_>>(),
                     "animations": p.animations.iter().map(|a| json!({"name": a.name, "steps": a.steps.len(), "on_screen_load": a.on_screen_load})).collect::<Vec<_>>(),
                     "selection": s.selection.iter().filter_map(|id| p.find(*id).map(|w| w.name.clone())).collect::<Vec<_>>(),
                 })))

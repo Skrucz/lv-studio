@@ -184,6 +184,16 @@ lv_subject_set_int(ui_var_target_temp, 23);
 
 * `ui_init()` builds every screen and loads the first. Widgets are globals named `ui_<name>`, and variables are `ui_var_<name>` subjects. On LVGL 9.6 a subject is a pointer, as above. On 9.0 to 9.5 pass its address (`&ui_var_target_temp`).
 * Add the export folder to your build (it has a `CMakeLists.txt`, or set **Build files** to **ESP-IDF** for an `idf_component_register` component).
+* **Components as functions**: to create a component as often as needed at run time (say, one row per sensor), right-click it in the **Components** tab and choose **Export as a function** (a check mark shows that it is on). The export then has `ui_components.h` / `ui_components.c`; call the function after `ui_init()`:
+
+  ```c
+  ui_zone_row_t row;                   /* component zone_row: one pointer per widget, plus row.root */
+  ui_zone_row_create(parent, &row);    /* every call creates new widgets below parent */
+  lv_label_set_text(row.name, "North");
+  lv_obj_delete(row.root);             /* removes this copy */
+  ```
+
+  This works in the C export only, and actions on the component's widgets are not part of the function (the export warns about each). Text set at run time only shows characters the exported font has: add the others to the font's `keep_chars`.
 * **LVGL version**: choose the release you build against under **Project ▸ Export settings ▸ LVGL version** (9.0 to 9.6). The exported code uses that release's API, and variables and bindings need 9.1 or newer. The preview always runs the bundled LVGL 9.6.
 * Put the bodies of **Call C function** actions in `ui_events.c`. It is created once and never overwritten, and the **Copy code** button in the Interactions tab copies the function skeleton for you. Prefer your own files? Turn **Event stubs** off in Export settings.
 * Look at the console after an export: warnings name anything that did not carry over, such as a widget the target does not have.

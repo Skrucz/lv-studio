@@ -162,6 +162,9 @@ pub struct ComponentBundle {
     #[serde(default)]
     pub name: String,
     pub root: Widget,
+    /// [`Component::export_function`]; left out of the bundle when off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub export_function: bool,
     #[serde(default)]
     pub styles: Vec<TransferStyle>,
     #[serde(default)]
@@ -383,6 +386,7 @@ pub fn export_component_in(project: &Project, project_dir: Option<&Path>, compon
         kind: "component".into(),
         name: component_name.to_string(),
         root: comp.root.clone(),
+        export_function: comp.export_function,
         styles,
         variables,
         animations,
@@ -1418,7 +1422,7 @@ pub fn import_component(project: &mut Project, bundle: &ComponentBundle, base_di
     project.styles.extend(style_plan.new_styles);
     project.variables.extend(var_plan.new_vars);
     project.animations.extend(anim_plan.new_anims);
-    project.components.push(Component { id: component_id, name: component_name, root, export_function: false });
+    project.components.push(Component { id: component_id, name: component_name, root, export_function: bundle.export_function });
     if let Some(w) = written {
         w.commit();
     }

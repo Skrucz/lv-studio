@@ -542,6 +542,7 @@ fn bundles_reject_bad_format_kind_and_malformed_content() {
         kind: "component".into(),
         name: "card".into(),
         root: Widget::new(1, "card", "container"),
+        export_function: false,
         styles: vec![],
         variables: vec![],
         animations: vec![],
@@ -1006,4 +1007,22 @@ fn shared_style_block_asset_references_rewrite_on_import_conflict() {
 
     let _ = std::fs::remove_dir_all(&src_dir);
     let _ = std::fs::remove_dir_all(&dst_dir);
+}
+
+#[test]
+fn component_bundle_keeps_the_function_flag() {
+    let src_dir = temp_dir("fn_src");
+    let dst_dir = temp_dir("fn_dst");
+    let mut src = component_source(&src_dir);
+
+    // off: the bundle does not mention it
+    let plain = export_component_in(&src, Some(&src_dir), "card").unwrap().to_json().unwrap();
+    assert!(!plain.contains("export_function"), "{plain}");
+
+    ops::set_component_function(&mut src, "card", true).unwrap();
+    let json = export_component_in(&src, Some(&src_dir), "card").unwrap().to_json().unwrap();
+    let bundle = parse_component_bundle(&json).unwrap();
+    let mut dst = templates::blank("Target", 480, 320);
+    let summary = import_component(&mut dst, &bundle, Some(&dst_dir)).unwrap();
+    assert!(dst.component(&summary.component_name).unwrap().export_function);
 }

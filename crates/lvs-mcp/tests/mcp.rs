@@ -853,3 +853,31 @@ fn the_shared_layer_can_be_built() {
     assert_eq!(sess.project.find_by_name("nav").unwrap().current_on, "settings");
     assert!(sess.project.screen_by_name("settings").unwrap().hide_shared_layer);
 }
+
+#[test]
+fn component_function_flag() {
+    let s = server();
+    let (err, text) = call(&s, "add_widget", json!({"parent": "home", "kind": "container", "name": "panel"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "create_component", json!({"widget": "panel", "name": "row"}));
+    assert!(!err, "{text}");
+    let components = |s: &McpServer| -> Value {
+        let (err, text) = call(s, "get_project", json!({}));
+        assert!(!err, "{text}");
+        serde_json::from_str::<Value>(&text).unwrap()["components"].clone()
+    };
+    assert_eq!(components(&s), json!([{"name": "row", "kind": "container"}]));
+
+    let (err, text) = call(&s, "set_component_function", json!({"name": "row", "export_function": true}));
+    assert!(!err, "{text}");
+    assert_eq!(components(&s), json!([{"name": "row", "kind": "container", "export_function": true}]));
+
+    let (err, text) = call(&s, "set_component_function", json!({"name": "nope", "export_function": true}));
+    assert!(err && text.contains("unknown component `nope`"), "{text}");
+    let (err, text) = call(&s, "set_component_function", json!({"name": "row"}));
+    assert!(err && text.contains("export_function"), "{text}");
+
+    let (err, text) = call(&s, "batch", json!({"operations": [{"tool": "set_component_function", "arguments": {"name": "row", "export_function": false}}]}));
+    assert!(!err, "{text}");
+    assert_eq!(components(&s), json!([{"name": "row", "kind": "container"}]));
+}
