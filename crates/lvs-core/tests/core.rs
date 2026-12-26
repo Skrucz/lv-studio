@@ -1388,7 +1388,7 @@ fn rename_variable_rewrites_references_in_screens_and_components() {
     let component_id = p.alloc_id();
     let mut root = Widget::new(root_id, "card", "container");
     root.bindings.push(Binding { prop: "value".into(), variable: "temp".into(), format: String::new(), value: 0 });
-    p.components.push(Component { id: component_id, name: "card".into(), root });
+    p.components.push(Component { id: component_id, name: "card".into(), root, export_function: false });
     ops::add_event(&mut p, root_id, "clicked", "increment_variable", json!({"variable": "temp", "delta": 1})).unwrap();
 
     ops::rename_variable(&mut p, var, " TEMP new ").unwrap();
@@ -1476,7 +1476,7 @@ fn rename_style_and_asset_update_references() {
     let comp_id = p.alloc_id();
     let mut root = Widget::new(root_id, "panel", "container");
     root.style_refs.push(StyleRef { style: "card".into(), selector: "main:checked".into() });
-    p.components.push(Component { id: comp_id, name: "panel_comp".into(), root });
+    p.components.push(Component { id: comp_id, name: "panel_comp".into(), root, export_function: false });
 
     assert_eq!(ops::rename_style(&mut p, "card", "Panel!").unwrap(), "panel");
     assert!(p.style("card").is_none());
@@ -1567,7 +1567,7 @@ fn removing_an_asset_clears_all_references_and_undo_restores() {
     child.styles.insert("main:checked".into(), serde_json::from_value(json!({ "bg_image_src": "bg" })).unwrap());
     root.children.push(child);
     let comp_id = p.alloc_id();
-    p.components.push(Component { id: comp_id, name: "panel".into(), root });
+    p.components.push(Component { id: comp_id, name: "panel".into(), root, export_function: false });
     p.theme.font = "ttf:brand:18".into();
 
     let before = p.clone();
@@ -1653,7 +1653,7 @@ fn validate_reports_dangling_asset_references() {
     child.props.insert("src".into(), json!("gone_bg"));
     root.children.push(child);
     let comp_id = p.alloc_id();
-    p.components.push(Component { id: comp_id, name: "panel".into(), root });
+    p.components.push(Component { id: comp_id, name: "panel".into(), root, export_function: false });
     p.theme.font = "ttf:gone_font:18".into();
 
     let issues = validate::validate(&p);

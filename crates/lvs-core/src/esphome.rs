@@ -29,7 +29,7 @@ use std::path::Path;
 
 use crate::assets;
 use crate::codegen::{GeneratedFile, GENERATOR};
-use crate::emit::build_program;
+use crate::emit::{build_program, c_only_components};
 use crate::hw::{Backlight, Bus, Hw, TouchBus};
 use crate::ir::*;
 use crate::model::*;
@@ -1962,7 +1962,7 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
         links: p.variables.iter().filter_map(|v| v.home_assistant.as_ref().map(|h| (v.name.as_str(), h))).collect(),
         nodes: vec![],
         by_var: BTreeMap::new(),
-        warnings: prog.warnings.clone(),
+        warnings: prog.warnings.iter().cloned().chain(c_only_components(p)).collect(),
         binds: BTreeMap::new(),
         fonts: BTreeMap::new(),
         builtin_fonts: BTreeSet::new(),

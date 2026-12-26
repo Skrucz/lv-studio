@@ -36,6 +36,7 @@ fn builtin_px(name: &str) -> Option<u32> {
 
 fn all_calls(prog: &Program) -> impl Iterator<Item = &Call> {
     let stmts = prog.screens.iter().flat_map(|s| s.stmts.iter().chain(s.handlers.iter().flat_map(|h| h.body.iter())));
+    let stmts = stmts.chain(prog.components.iter().flat_map(|c| c.stmts.iter()));
     let stmts = stmts.filter_map(|s| if let Stmt::Call(c) = s { Some(c) } else { None });
     prog.theme.iter().chain(prog.styles.iter().flat_map(|s| s.calls.iter())).chain(stmts)
 }

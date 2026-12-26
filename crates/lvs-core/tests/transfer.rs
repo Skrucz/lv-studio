@@ -297,7 +297,7 @@ fn component_source(dir: &Path) -> Project {
 
     root.children = vec![label, button, picture, textarea, keyboard];
     let comp_id = p.alloc_id();
-    p.components.push(Component { id: comp_id, name: "card".into(), root });
+    p.components.push(Component { id: comp_id, name: "card".into(), root, export_function: false });
     p.repair_ids();
     p
 }
@@ -397,7 +397,7 @@ fn component_roundtrip_and_collision_renames() {
     col.animations.iter_mut().find(|a| a.id == old_anim).unwrap().on_screen_load = "none".into();
     let old_root = Widget::new(col.alloc_id(), "card", "container");
     let old_comp_id = col.alloc_id();
-    col.components.push(Component { id: old_comp_id, name: "card".into(), root: old_root });
+    col.components.push(Component { id: old_comp_id, name: "card".into(), root: old_root, export_function: false });
     col.repair_ids();
     let before = col.clone();
 

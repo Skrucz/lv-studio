@@ -54,7 +54,7 @@ impl Flavor {
 use crate::assets;
 use crate::codegen::{subset_font_bytes, GeneratedFile, GENERATOR};
 use crate::compat::{Lowered, Target};
-use crate::emit::build_program;
+use crate::emit::{build_program, c_only_components};
 use crate::ir::*;
 use crate::model::*;
 use crate::palette;
@@ -686,6 +686,7 @@ def image(path, w, h, cf, stride):
 pub fn generate(p: &Project, project_dir: Option<&Path>, flavor: Flavor) -> Result<(Vec<GeneratedFile>, Vec<String>), String> {
     let prog = build_program(p);
     let mut warnings = prog.warnings.clone();
+    warnings.extend(c_only_components(p));
     let mut files: Vec<GeneratedFile> = vec![];
     let prefix = prog.prefix.clone();
     let file_mode = p.export.image_mode == "file";

@@ -1418,7 +1418,7 @@ pub fn import_component(project: &mut Project, bundle: &ComponentBundle, base_di
     project.styles.extend(style_plan.new_styles);
     project.variables.extend(var_plan.new_vars);
     project.animations.extend(anim_plan.new_anims);
-    project.components.push(Component { id: component_id, name: component_name, root });
+    project.components.push(Component { id: component_id, name: component_name, root, export_function: false });
     if let Some(w) = written {
         w.commit();
     }

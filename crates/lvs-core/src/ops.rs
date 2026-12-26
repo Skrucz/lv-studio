@@ -1128,7 +1128,7 @@ pub fn make_component(p: &mut Project, id: Id, name: &str) -> Res<Id> {
     root.name = name.clone();
     root.events.clear();
     let cid = p.alloc_id();
-    p.components.push(Component { id: cid, name: name.clone(), root });
+    p.components.push(Component { id: cid, name: name.clone(), root, export_function: false });
     // The original becomes an instance.
     let inst = p.find_mut(id).unwrap();
     inst.component = Some(name);
@@ -1177,6 +1177,13 @@ pub fn rename_component(p: &mut Project, component: &str, new_name: &str) -> Res
         repoint(&mut c.root, component, &new);
     }
     Ok(new)
+}
+
+/// Choose whether the C export also has a function that creates the component at run time.
+pub fn set_component_function(p: &mut Project, component: &str, on: bool) -> Res<()> {
+    let c = p.components.iter_mut().find(|c| c.name == component).ok_or_else(|| format!("unknown component `{component}`"))?;
+    c.export_function = on;
+    Ok(())
 }
 
 pub fn instantiate_component(p: &mut Project, parent: Id, component: &str, index: Option<usize>) -> Res<Id> {

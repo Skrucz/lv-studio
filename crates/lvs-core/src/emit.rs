@@ -23,6 +23,35 @@ struct Ctx<'a> {
     /// Shared style name -> (definition selector -> emitted style identifier without prefix).
     style_blocks: HashMap<String, BTreeMap<String, String>>,
     glyph_map: BTreeMap<String, char>,
+    /// The component being lowered to a function ([`Ctx::component_function`]).
+    function: Option<String>,
+}
+
+/// While a component is lowered to a function, these join names instead of `_`: the instance's and the widget's name in
+/// a nested component, and a widget's variable and what is derived from it (a chart's series). Different names then
+/// never give the same variable, and the clashes are resolved when the struct members get their names.
+const NESTED: &str = "\u{1}";
+const DERIVED: &str = "\u{2}";
+
+/// Undo [`NESTED`] and [`DERIVED`] in text for people.
+fn plain(s: &str) -> String {
+    s.replace([NESTED, DERIVED].map(|x| x.chars().next().unwrap()), "_")
+}
+
+/// Words that cannot be a struct member: C keywords, and C++ ones because the header is included from C++ too.
+const KEYWORDS: &[&str] = &[
+    "alignas", "alignof", "and", "and_eq", "asm", "auto", "bitand", "bitor", "bool", "break", "case", "catch", "char", "char8_t", "char16_t", "char32_t",
+    "class", "co_await", "co_return", "co_yield", "compl", "concept", "const", "const_cast", "consteval", "constexpr", "constinit", "continue", "decltype",
+    "default", "delete", "do", "double", "dynamic_cast", "else", "enum", "explicit", "export", "extern", "false", "float", "for", "friend", "goto", "if",
+    "inline", "int", "long", "mutable", "namespace", "new", "noexcept", "not", "not_eq", "nullptr", "operator", "or", "or_eq", "private", "protected",
+    "public", "register", "reinterpret_cast", "requires", "restrict", "return", "short", "signed", "sizeof", "static", "static_assert", "static_cast",
+    "struct", "switch", "template", "this", "thread_local", "throw", "true", "try", "typedef", "typeid", "typename", "typeof", "typeof_unqual", "union",
+    "unsigned", "using", "virtual", "void", "volatile", "wchar_t", "while", "xor", "xor_eq",
+];
+
+/// Warnings for the exports that cannot make functions of components.
+pub(crate) fn c_only_components(p: &Project) -> Vec<String> {
+    p.components.iter().filter(|c| c.export_function).map(|c| format!("component `{}`: export as a function works in C only", c.name)).collect()
 }
 
 fn s(v: &str) -> Arg {
@@ -114,7 +143,17 @@ fn selector_const(sel: &str) -> String {
     s
 }
 
+/// Lower the project for its export language: components become functions in C only.
 pub fn build_program(p: &Project) -> Program {
+    build(p, !matches!(p.export.language.as_str(), "micropython" | "circuitpython" | "esphome"))
+}
+
+/// Lower the project for the C printer, whatever `export.language` says.
+pub fn build_c_program(p: &Project) -> Program {
+    build(p, true)
+}
+
+fn build(p: &Project, functions: bool) -> Program {
     let mut cx = Ctx {
         p,
         prefix: p.export.prefix.clone(),
@@ -125,6 +164,7 @@ pub fn build_program(p: &Project) -> Program {
         expanded: HashMap::new(),
         style_blocks: HashMap::new(),
         glyph_map: p.glyph_map(),
+        function: None,
     };
     let prefix = cx.prefix.clone();
 
@@ -255,6 +295,9 @@ pub fn build_program(p: &Project) -> Program {
         }
     }
 
+    // ---- components exported as functions -------------------------------------------------------
+    let components = if functions { p.components.iter().filter(|c| c.export_function).filter_map(|c| cx.component_function(c)).collect() } else { vec![] };
+
     let fonts = cx.fonts.values().cloned().collect();
     let mut prog = Program {
         project_name: p.name.clone(),
@@ -269,6 +312,7 @@ pub fn build_program(p: &Project) -> Program {
         styles,
         style_sources,
         screens,
+        components,
         user_functions: cx.user_fns.into_iter().collect(),
         warnings: cx.warnings,
     };
@@ -377,7 +421,7 @@ impl<'a> Ctx<'a> {
         }
         if let Some(comp) = w.component.as_deref().and_then(|c| self.p.component(c)) {
             let mut root = comp.root.clone();
-            prefix_names(&mut root, &name);
+            prefix_names(&mut root, &name, "_");
             for child in &root.children {
                 self.current_on(child, "", out);
             }
@@ -528,6 +572,122 @@ impl<'a> Ctx<'a> {
         sp
     }
 
+    // ---------------------------------------------------------------------------------------
+    // Components as functions
+    // ---------------------------------------------------------------------------------------
+
+    /// Lower a component to the body of a function that creates it below `parent` and stores every call result in
+    /// `out`. Runs after the screens, so that it cannot change what they resolve to.
+    fn component_function(&mut self, comp: &Component) -> Option<ComponentProg> {
+        if self.uses_component(&comp.root, &comp.name, &mut BTreeSet::new()) {
+            self.warnings.push(format!("component `{}` contains itself: it is not exported as a function", comp.name));
+            return None;
+        }
+        comp.root.walk(&mut |w, _| {
+            self.expanded.insert(w.name.clone(), w.clone());
+        });
+        let known = self.warnings.len();
+        self.function = Some(comp.name.clone());
+        let root_var = self.var(&comp.root.name);
+        let mut sp = ScreenProg {
+            id: comp.id,
+            name: comp.name.clone(),
+            var: root_var.clone(),
+            stmts: vec![],
+            handlers: vec![],
+            widgets: vec![],
+            globals: vec![],
+            shared: false,
+            layer_state: vec![],
+        };
+        let (mut lowered, mut post) = (vec![], vec![]);
+        self.widget(&comp.root, None, &root_var, "none", &mut sp, &mut lowered, &mut post);
+        self.function = None;
+        if !post.is_empty() {
+            lowered.push(Stmt::Blank);
+            lowered.extend(post);
+        }
+
+        // ---- struct members: one per call result ----------------------------------------------
+        let prefix = format!("{}_", self.prefix);
+        let results: Vec<(String, &'static str)> = lowered.iter().filter_map(|s| if let Stmt::Call(c) = s { c.ret.clone().map(|r| (r, c.ret_ty)) } else { None }).collect();
+        let wanted: Vec<String> = results
+            .iter()
+            .map(|(v, _)| match v.strip_prefix(&root_var) {
+                Some("") => "root".to_string(),
+                Some(rest) if rest.starts_with(DERIVED) => plain(&format!("root{rest}")),
+                _ => plain(v.strip_prefix(&prefix).unwrap_or(v)),
+            })
+            .collect();
+        let mut fields: Vec<(String, &'static str)> = vec![];
+        let mut members: HashMap<String, String> = HashMap::new();
+        for ((var, ty), base) in results.iter().zip(&wanted) {
+            let mut name = base.clone();
+            let mut n = 2;
+            while KEYWORDS.contains(&name.as_str()) || fields.iter().any(|(f, _)| *f == name) || (name != *base && wanted.contains(&name)) {
+                name = format!("{base}_{n}");
+                n += 1;
+            }
+            members.insert(var.clone(), format!("out->{name}"));
+            fields.push((name, ty));
+        }
+
+        // ---- the body -------------------------------------------------------------------------
+        let mut stmts = vec![];
+        for st in lowered {
+            match st {
+                Stmt::Call(mut c) => {
+                    // the function knows its own objects only, not the globals of a screen
+                    let outside = c.args.iter().find_map(|a| if let Arg::Obj(v) = a { (!members.contains_key(v)).then(|| v.clone()) } else { None });
+                    if let Some(v) = outside {
+                        let other = plain(v.strip_prefix(&prefix).unwrap_or(&v));
+                        self.warnings.push(format!("component `{}`: `{other}` is not part of it, the call to {} is left out of its function", comp.name, c.func));
+                        continue;
+                    }
+                    for a in &mut c.args {
+                        if let Arg::Obj(v) = a {
+                            *v = members[v].clone();
+                        }
+                    }
+                    c.ret = c.ret.map(|r| members[&r].clone());
+                    stmts.push(Stmt::Call(c));
+                }
+                Stmt::Comment(t) => stmts.push(Stmt::Comment(plain(&t))),
+                Stmt::Blank => stmts.push(Stmt::Blank),
+            }
+        }
+
+        // what is wrong with a widget was already said if an instance is on a screen
+        for w in self.warnings.split_off(known) {
+            let w = plain(&w);
+            if !self.warnings.contains(&w) {
+                self.warnings.push(w);
+            }
+        }
+        if fields.is_empty() {
+            return None; // the root could not be created; there is a warning
+        }
+        Some(ComponentProg { name: comp.name.clone(), var: self.var(&comp.name), stmts, fields })
+    }
+
+    /// Whether expanding `w` comes across the component `name`, or never ends.
+    fn uses_component(&self, w: &Widget, name: &str, open: &mut BTreeSet<String>) -> bool {
+        if let Some(c) = &w.component {
+            if c == name || !open.insert(c.clone()) {
+                return true;
+            }
+            let found = self.p.component(c).is_some_and(|c| self.uses_component(&c.root, name, open));
+            open.remove(c);
+            return found;
+        }
+        w.children.iter().any(|c| self.uses_component(c, name, open))
+    }
+
+    /// Variable for something derived from a widget, such as a chart's series.
+    fn derived(&self, var: &str, what: &str) -> String {
+        format!("{var}{}{what}", if self.function.is_some() { DERIVED } else { "_" })
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn widget(
         &mut self,
@@ -543,7 +703,7 @@ impl<'a> Ctx<'a> {
         if let Some(cname) = &w.component {
             if let Some(comp) = self.p.component(cname) {
                 let mut root = comp.root.clone();
-                prefix_names(&mut root, &w.name);
+                prefix_names(&mut root, &w.name, if self.function.is_some() { NESTED } else { "_" });
                 root.name = w.name.clone();
                 root.x = w.x;
                 root.y = w.y;
@@ -579,7 +739,12 @@ impl<'a> Ctx<'a> {
             return;
         };
         let parent_var = parent.as_ref().map(|(_, v)| v.clone());
-        let pv = parent_var.as_deref().map(obj).unwrap_or(Arg::Null);
+        let pv = match parent_var.as_deref() {
+            Some(v) => obj(v),
+            // the root of a component function goes below the function's parameter
+            None if self.function.is_some() => Arg::Raw("parent".into()),
+            None => Arg::Null,
+        };
         out.push(Stmt::Comment(format!("{} ({})", w.name, def.label)));
 
         // ---- create -----------------------------------------------------------------------
@@ -763,7 +928,7 @@ impl<'a> Ctx<'a> {
                     continue;
                 }
                 if list_var.is_none() {
-                    let lv = format!("{var}_list");
+                    let lv = self.derived(var, "list");
                     out.push(Stmt::Call(Call::new("lv_dropdown_get_list", vec![o()]).ret(&lv, OBJ)));
                     list_var = Some(lv);
                 }
@@ -850,7 +1015,17 @@ impl<'a> Ctx<'a> {
         }
 
         // ---- events -----------------------------------------------------------------------
-        for ev in &w.events {
+        // (a component function has none: what a copy does is up to the program that creates it)
+        let events: &[EventHandler] = match &self.function {
+            Some(c) => {
+                if !w.events.is_empty() {
+                    self.warnings.push(format!("component `{c}`: the actions on `{}` are not part of {}_create; add them in your code", w.name, self.var(c)));
+                }
+                &[]
+            }
+            None => &w.events,
+        };
+        for ev in events {
             let n = self.handler_counts.entry(format!("{}_{}", w.name, ev.trigger)).or_insert(0);
             *n += 1;
             let suffix = if *n > 1 { format!("_{}", *n) } else { String::new() };
@@ -1100,7 +1275,7 @@ impl<'a> Ctx<'a> {
                 }
                 if let Some(series) = propv(w, "series").as_array() {
                     for (si, ser) in series.iter().enumerate() {
-                        let sv = format!("{}_series{}", var, si + 1);
+                        let sv = self.derived(var, &format!("series{}", si + 1));
                         let col = ser.get("color").and_then(|c| c.as_str()).and_then(parse_color).unwrap_or(0x2196F3);
                         let mut cc = Call::new("lv_chart_add_series", vec![o(), Arg::Color(col), c("LV_CHART_AXIS_PRIMARY_Y")]).ret(&sv, "lv_chart_series_t *");
                         cc.widget = None;
@@ -1182,7 +1357,7 @@ impl<'a> Ctx<'a> {
                     out.push(call("lv_msgbox_add_close_button", vec![o()]));
                 }
                 for (bi, b) in pstr(w, "buttons").lines().filter(|l| !l.trim().is_empty()).enumerate() {
-                    let bv = format!("{}_btn{}", var, bi + 1);
+                    let bv = self.derived(var, &format!("btn{}", bi + 1));
                     out.push(Stmt::Call(Call::new("lv_msgbox_add_footer_button", vec![o(), Arg::Str(self.text(b))]).ret(&bv, OBJ)));
                 }
             }
@@ -1413,10 +1588,10 @@ fn track_token(t: &str) -> String {
     }
 }
 
-fn collect_prefix_map(w: &Widget, prefix: &str, map: &mut HashMap<String, String>) {
+fn collect_prefix_map(w: &Widget, prefix: &str, sep: &str, map: &mut HashMap<String, String>) {
     for ch in &w.children {
-        map.insert(ch.name.clone(), format!("{}_{}", prefix, ch.name));
-        collect_prefix_map(ch, prefix, map);
+        map.insert(ch.name.clone(), format!("{prefix}{sep}{}", ch.name));
+        collect_prefix_map(ch, prefix, sep, map);
     }
 }
 
@@ -1448,18 +1623,18 @@ fn rewrite_widget_refs_map(w: &mut Widget, map: &HashMap<String, String>) {
     }
 }
 
-fn apply_prefix(w: &mut Widget, prefix: &str, map: &HashMap<String, String>) {
+fn apply_prefix(w: &mut Widget, prefix: &str, sep: &str, map: &HashMap<String, String>) {
     rewrite_widget_refs_map(w, map);
     for ch in w.children.iter_mut() {
-        ch.name = format!("{}_{}", prefix, ch.name);
+        ch.name = format!("{prefix}{sep}{}", ch.name);
         ch.id = 0; // internals of an instance are not individually addressable
-        apply_prefix(ch, prefix, map);
+        apply_prefix(ch, prefix, sep, map);
     }
 }
 
-fn prefix_names(w: &mut Widget, prefix: &str) {
+fn prefix_names(w: &mut Widget, prefix: &str, sep: &str) {
     let mut map = HashMap::new();
     map.insert(w.name.clone(), prefix.to_string());
-    collect_prefix_map(w, prefix, &mut map);
-    apply_prefix(w, prefix, &map);
+    collect_prefix_map(w, prefix, sep, &mut map);
+    apply_prefix(w, prefix, sep, &map);
 }
