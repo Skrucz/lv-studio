@@ -1615,11 +1615,17 @@ fn frequency(hz: u32) -> Y {
     }
 }
 
-/// One `init_sequence:` command as a YAML flow sequence, e.g. `[0xFF, 0x77]` (the first command is a plain number).
+/// ESPHome's `init_sequence:`. Each command is a flow sequence, e.g. `[0xFF, 0x77]`, except a first command that names
+/// a built-in start-up table, which is a plain number: ESPHome reads `- 1` as "send table 1" but `- [0x01]` as the
+/// single command 0x01 (software reset), which leaves the panel without its set-up after a power cycle.
 fn init_yaml(seq: &[Vec<u8>]) -> Y {
     Y::L(
         seq.iter()
-            .map(|cmd| Y::P(format!("[{}]", cmd.iter().map(|b| format!("0x{b:02X}")).collect::<Vec<_>>().join(", "))))
+            .enumerate()
+            .map(|(i, cmd)| match crate::hw::builtin_init_table(i, cmd) {
+                Some(n) => Y::P(n.to_string()),
+                None => Y::P(format!("[{}]", cmd.iter().map(|b| format!("0x{b:02X}")).collect::<Vec<_>>().join(", "))),
+            })
             .collect(),
     )
 }
@@ -1860,7 +1866,7 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
     }
     let name = device_name(p);
     let folder = format!(".{name}/");
-    let (mut files, device, warnings) = package(p, project_dir, &folder)?;
+    let (mut files, device, warnings) = package(p, project_dir, &folder, false)?;
 
     // The preview runs from inside the folder, and must never send actions to a real home or open an API port.
     let mut local = p.clone();
@@ -1868,7 +1874,7 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
         v.home_assistant = None;
     }
     clear_ha_actions(&mut local);
-    let (offline, _, _) = package(&local, project_dir, "")?;
+    let (offline, _, _) = package(&local, project_dir, "", true)?;
     let mut ui = offline.into_iter().find(|f| f.path == "ui.yaml").unwrap();
     ui.path = "preview-ui.yaml".into();
     files.push(ui);
@@ -1953,8 +1959,9 @@ pub fn adopt_old_layout(files: &mut [GeneratedFile], out_dir: &Path) -> Vec<Stri
 }
 
 /// One `.<name>/` folder's worth of files (paths without the folder) and the device file beside it. `refs` is what
-/// the YAML puts in front of the files it names.
-fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<GeneratedFile>, GeneratedFile, Vec<String>), String> {
+/// the YAML puts in front of the files it names. `preview` is the package the computer preview runs, which has no
+/// Home Assistant to wait for.
+fn package(p: &Project, project_dir: Option<&Path>, refs: &str, preview: bool) -> Result<(Vec<GeneratedFile>, GeneratedFile, Vec<String>), String> {
     let prog = build_program(p);
     let mut files: Vec<GeneratedFile> = vec![];
     let mut g = Gen {
@@ -2099,6 +2106,24 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
         style_defs.push(Y::M(entries));
     }
 
+    // ---- the offline screen ---------------------------------------------------------------
+    // ESPHome shows the first page at start-up, so the offline screen goes first. The preview never connects, so it
+    // goes last there.
+    let mut offline: Option<(usize, usize)> = None;
+    let wanted = p.export.esphome_offline_screen.as_str();
+    if !wanted.is_empty() {
+        match pages.iter().position(|&n| g.nodes[n].name == wanted) {
+            None => g.warn(format!("the offline screen `{wanted}` is not a screen of this project, so it was ignored")),
+            Some(_) if pages.len() < 2 => g.warn(format!("the offline screen `{wanted}` needs a second screen to open once Home Assistant connects, so it was ignored")),
+            Some(at) => {
+                let page = pages.remove(at);
+                offline = Some((page, pages[0]));
+                pages.insert(if preview { pages.len() } else { 0 }, page);
+            }
+        }
+    }
+    let offline = offline.filter(|_| !preview);
+
     // ---- pages ----------------------------------------------------------------------------
     let layer_yaml = layer.and_then(|n| g.widget_yaml(n, &handler_bodies));
     let mut page_yaml: Vec<Y> = vec![];
@@ -2110,6 +2135,10 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
             if let Some((_, Y::M(inner))) = outer.into_iter().next() {
                 cfg = inner;
             }
+        }
+        if offline.is_some_and(|(page, _)| page == pi) {
+            // swiping or "next screen" must not land on it
+            cfg.insert(1.min(cfg.len()), ("skip".into(), Y::P("true".into())));
         }
         page_yaml.push(Y::M(cfg));
     }
@@ -2172,6 +2201,14 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
                 ]));
             }
             top.push(("globals".into(), Y::L(gl)));
+        }
+    }
+
+    if let Some((page, home)) = offline {
+        let (page, home) = (g.id(&g.nodes[page].var), g.id(&g.nodes[home].var));
+        top.push(("interval".into(), Y::L(vec![home_assistant::offline_screen(&page, &home)])));
+        if !top.iter().any(|(k, _)| k == "api") {
+            top.push(("api".into(), m(vec![])));
         }
     }
 
@@ -2497,6 +2534,13 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
         let _ = writeln!(readme, "\n## Use it\n\n1. Add Wi-Fi, `api:` and any other settings to `{device_file}`.\n2. Install it from the dashboard, or `esphome run {device_file}`.\n3. In a configuration of your own, include both packages: `ui: !include {folder}ui.yaml` and `hardware: !include {folder}hardware.yaml`.\n");
     } else {
         let _ = writeln!(readme, "\n## Use it\n\n1. Describe your display and touch controller in `{device_file}`.\n2. Install it from the dashboard, or `esphome run {device_file}`.\n");
+    }
+    if let Some((page, home)) = offline {
+        let _ = writeln!(
+            readme,
+            "\nOffline screen: `{}` is shown at start-up and whenever Home Assistant is not connected; `{}` opens when it connects. This needs Wi-Fi and `api:` in `{device_file}`. The preview starts on `{}`, as it has no Home Assistant.\n",
+            g.nodes[page].name, g.nodes[home].name, g.nodes[home].name
+        );
     }
     if p.export.esphome_sleep_s > 0 {
         let _ = writeln!(

@@ -165,7 +165,7 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
             if let Err(e) = hw::parse_esphome_init_sequence(&draft) {
                 crate::fields::warn_label(ui, &format!("Invalid line: {e}"));
             }
-            crate::fields::hint_text(ui, "One command per line, bytes in hex or decimal, e.g. `0xFF 0x77 0x01`; blank lines ignored.");
+            crate::fields::hint_text(ui, "One command per line, bytes in hex or decimal, e.g. `0xFF 0x77 0x01`; blank lines ignored. A first line of just `1` loads ESPHome's built-in start-up table 1.");
             ui.data_mut(|d| d.insert_temp(init_id, draft));
         }
     });

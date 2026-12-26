@@ -55,12 +55,16 @@ pub fn run(path: Option<std::path::PathBuf>) -> i32 {
             .with_icon(std::sync::Arc::new(icon())),
         ..Default::default()
     };
+    crate::crash::start();
     let r = eframe::run_native("LV Studio", options, Box::new(move |cc| Ok(Box::new(crate::app::App::new(cc, path.clone())))));
-    match r {
+    let code = match r {
         Ok(_) => 0,
         Err(e) => {
             eprintln!("error: {e}");
+            crate::crash::report_error(&format!("the editor window could not run: {e}"));
             1
         }
-    }
+    };
+    crate::crash::finish();
+    code
 }

@@ -209,6 +209,8 @@ fn export_summary(lang: &str) -> &'static str {
     }
 }
 
+const NEW_ISSUE_URL: &str = "https://github.com/georgewoodall82/lv-studio/issues/new?title=Crash%20report";
+
 pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>)) {
     let Some(dialog) = cx.ui.dialog.clone() else { return };
     backdrop(ctx);
@@ -511,6 +513,30 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
                                         ui.add_sized([80.0, theme::H_MD], egui::DragValue::new(&mut cx.s.project.export.esphome_sleep_s).range(0..=3600).suffix(" s"));
                                     },
                                     "Seconds without a touch before the backlight turns off and LVGL pauses; 0 = never sleep (touch wakes it). Needs a board with hardware settings.",
+                                );
+                                let pages: Vec<String> = cx.s.project.pages().map(|s| s.name.clone()).collect();
+                                let e = &mut cx.s.project.export;
+                                crate::fields::row_hint(
+                                    ui,
+                                    "Offline screen",
+                                    |ui| {
+                                        let shown = match e.esphome_offline_screen.as_str() {
+                                            "" => "None".to_string(),
+                                            name if pages.iter().any(|p| p == name) => name.to_string(),
+                                            name => format!("{name} (missing)"),
+                                        };
+                                        egui::ComboBox::from_id_salt("ps-offline-screen")
+                                            .width((ui.available_width() - 4.0).max(120.0))
+                                            .truncate()
+                                            .selected_text(shown)
+                                            .show_ui(ui, |ui| {
+                                                ui.selectable_value(&mut e.esphome_offline_screen, String::new(), "None");
+                                                for name in &pages {
+                                                    ui.selectable_value(&mut e.esphome_offline_screen, name.clone(), name);
+                                                }
+                                            });
+                                    },
+                                    "A boot screen: shown at start-up and while Home Assistant is not connected. The first other screen opens when it connects. Needs Wi-Fi and api: in your device file.",
                                 );
                             }
                             ui.add_space(theme::S4);
@@ -884,6 +910,40 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
                     } else {
                         close = true;
                     }
+                } else {
+                    close = true;
+                }
+            }
+        }
+        Dialog::CrashReport { path, text, welcome } => {
+            let closed = modal(ctx, "Crash report", theme::DIALOG_L, |ui| {
+                let mut done = false;
+                modal_body(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    ui.add(egui::Label::new(theme::body("LV Studio ran into a problem. Nothing has been sent anywhere: if you would like it fixed, copy this report into a GitHub issue and say what you were doing.")).wrap());
+                    egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                        ui.add(egui::TextEdit::multiline(&mut text.as_str()).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY));
+                    });
+                    ui.add(egui::Label::new(theme::caption(ui, format!("Saved as {}", path.display()))).selectable(true).wrap());
+                });
+                footer(ui, |ui| {
+                    if theme::button(ui, "Copy and open GitHub", Some(icons::BUG), theme::Kind::Primary).clicked() {
+                        ui.ctx().copy_text(text.clone());
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(NEW_ISSUE_URL));
+                    }
+                    if theme::button(ui, "Copy", Some(icons::COPY), theme::Kind::Secondary).clicked() {
+                        ui.ctx().copy_text(text.clone());
+                        cx.toast("Crash report copied");
+                    }
+                    if theme::button(ui, "Close", None, theme::Kind::Secondary).clicked() {
+                        done = true;
+                    }
+                });
+                done
+            });
+            if closed {
+                if welcome {
+                    cx.ui.dialog = Some(Dialog::Welcome);
                 } else {
                     close = true;
                 }

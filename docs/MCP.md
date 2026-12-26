@@ -455,7 +455,7 @@ Import a theme bundle (`.lvtheme`): pass exactly one of `path` (a file on disk) 
 
 #### `set_export`
 
-Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for, esphome_sleep_s = seconds without a touch before the ESPHome display sleeps, 0 = never, esphome_name = ESPHome device name: the export writes <name>.yaml and a hidden .<name>/ folder, empty = from the project name).
+Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for, esphome_sleep_s = seconds without a touch before the ESPHome display sleeps, 0 = never, esphome_offline_screen = screen an ESPHome display shows at start-up and while Home Assistant is not connected (the first other screen opens when it connects), empty = none, esphome_name = ESPHome device name: the export writes <name>.yaml and a hidden .<name>/ folder, empty = from the project name).
 
 | argument | | description |
 |---|---|---|
@@ -471,6 +471,7 @@ Configure code export (language c|micropython|circuitpython|esphome: what the ex
 | `split_screens` | boolean |  |
 | `event_stubs` | boolean |  |
 | `esphome_sleep_s` | integer | 0–3600 seconds before the display sleeps and LVGL pauses; 0 disables it (needs a board with ESPHome hardware settings) |
+| `esphome_offline_screen` | string | ESPHome boot screen: a screen name, shown at start-up and while Home Assistant is not connected; the first other screen opens when it connects. Empty = none |
 | `esphome_name` | string | ESPHome device name (lowercase letters, digits, hyphens, at most 31): names `<name>.yaml` and `.<name>/`; empty = from the project name; the first `export_code` stores it |
 
 #### `create_component`

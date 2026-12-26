@@ -348,10 +348,27 @@ pub fn parse_esphome_init_sequence(text: &str) -> Result<Vec<Vec<u8>>, String> {
     Ok(out)
 }
 
-/// Write an `init_sequence:` table back into the editor, one command per line, bytes in hex.
+/// The numbers of the start-up tables built into ESPHome's `st7701s` driver.
+const ESPHOME_INIT_TABLES: &[u8] = &[1];
+
+/// The built-in table an `init_sequence:` entry stands for: only the first entry, and only a lone table number. Anywhere
+/// else a single byte is a command without data.
+pub fn builtin_init_table(index: usize, cmd: &[u8]) -> Option<u8> {
+    match cmd {
+        [n] if index == 0 && ESPHOME_INIT_TABLES.contains(n) => Some(*n),
+        _ => None,
+    }
+}
+
+/// Write an `init_sequence:` table back into the editor, one command per line, bytes in hex (a built-in table number in
+/// decimal, as ESPHome's configuration writes it).
 pub fn format_esphome_init_sequence(seq: &[Vec<u8>]) -> String {
     seq.iter()
-        .map(|cmd| cmd.iter().map(|b| format!("0x{b:02X}")).collect::<Vec<_>>().join(" "))
+        .enumerate()
+        .map(|(i, cmd)| match builtin_init_table(i, cmd) {
+            Some(n) => n.to_string(),
+            None => cmd.iter().map(|b| format!("0x{b:02X}")).collect::<Vec<_>>().join(" "),
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }

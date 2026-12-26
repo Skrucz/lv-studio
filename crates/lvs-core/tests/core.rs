@@ -603,7 +603,7 @@ fn esphome_init_sequence_parses_decimal_hex_and_mixed_bytes() {
     assert_eq!(parse_esphome_init_sequence("  \n\t\n").unwrap(), Vec::<Vec<u8>>::new());
     assert_eq!(
         format_esphome_init_sequence(&seq),
-        "0x01\n0xFF 0x77 0x01 0x00 0x00 0x10\n0xCD 0xCD"
+        "1\n0xFF 0x77 0x01 0x00 0x00 0x10\n0xCD 0xCD"
     );
     assert_eq!(parse_esphome_init_sequence(&format_esphome_init_sequence(&seq)).unwrap(), seq);
     for bad in ["0x100", "256", "hello", "0xZZ", "0x01 nope", "-1"] {
@@ -619,7 +619,7 @@ fn esphome_init_editor_keeps_invalid_drafts_while_focused() {
     let mut draft = String::new();
     // not focused: the draft follows the stored sequence
     assert!(!esphome_init_editor_frame(&mut draft, &mut seq, false, false, false));
-    assert_eq!(draft, "0x01");
+    assert_eq!(draft, "1", "a first line naming ESPHome's table stays as written (issue 26)");
 
     // focused: multiple lines are kept as typed and a valid draft updates the stored sequence
     draft = "1\n0xFF 0x77\n\n0x02".into();
@@ -644,7 +644,7 @@ fn esphome_init_editor_keeps_invalid_drafts_while_focused() {
     draft = "0x01\n0xCD 0x00".into();
     assert!(esphome_init_editor_frame(&mut draft, &mut seq, true, true, true));
     assert_eq!(seq, vec![vec![1], vec![0xCD, 0x00]]);
-    assert_eq!(draft, "0x01\n0xCD 0x00");
+    assert_eq!(draft, "1\n0xCD 0x00");
 
     // unfocused with a stored value changed elsewhere: the draft is reset to the stored sequence
     seq = vec![vec![0xFF, 0x77]];

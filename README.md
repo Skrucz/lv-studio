@@ -106,6 +106,11 @@ The editor follows the system theme when available (light otherwise). Use **View
 > every release (command line export and render), but they have had little testing with the graphical editor on real
 > machines. Please open an issue for anything that misbehaves.
 
+**If the editor crashes**, it shows a report the next time it starts (and under **Help ▸ Last crash report…**): the
+version, system, graphics card, memory use, project size and the names of your last actions, plus the error when there
+was one. It is kept on your computer and nothing is sent; paste it into an issue if you want the crash fixed. The reports
+are in the `lv-studio/crashes` folder of your configuration directory.
+
 **Building from source** (to hack on LV Studio or run an unreleased version): see [docs/BUILDING.md](docs/BUILDING.md).
 
 ### Command line

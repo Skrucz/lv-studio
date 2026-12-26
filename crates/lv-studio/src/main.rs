@@ -11,6 +11,8 @@ mod canvas;
 #[cfg(not(target_arch = "wasm32"))]
 mod cli;
 mod codeview;
+#[cfg(not(target_arch = "wasm32"))]
+mod crash;
 mod dialogs;
 mod edit;
 mod fields;

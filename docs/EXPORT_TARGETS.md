@@ -145,6 +145,12 @@ nothing, and warns that the old files are no longer updated.
 * `preview.yaml` uses ESPHome's `host` platform and an SDL display; the mouse is the touch screen, so you can click through the UI.
   It is also the quickest way to see what ESPHome makes of it, and needs none of the hardware ids.
 
+**Offline screen.** *Export settings ▸ Offline screen* (`export.esphome_offline_screen`) names a boot screen. It is
+written as the first page (with `skip: true`), so it shows at start-up, and an `interval:` switches between it and the
+first other screen with `api.connected` (`state_subscription_only: true`, i.e. Home Assistant rather than the log viewer).
+The package then enables `api:`, which needs Wi-Fi in your device file. `preview-ui.yaml` has neither and starts on the
+first other screen.
+
 **Display sleep.** Under *Project ▸ Export settings ▸ Display sleep (seconds)*, set a number from 1 to 3600 to turn the
 backlight off and pause LVGL after that long without a touch (`on_idle` → `light.turn_off: display_backlight` and
 `lvgl.pause: {show_snow: false}`). Releasing a touch resumes it (`on_release:` →

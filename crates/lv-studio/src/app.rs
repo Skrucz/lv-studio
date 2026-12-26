@@ -94,6 +94,19 @@ impl App {
         crate::web::set_context(&cc.egui_ctx);
         app.ui.bottom_tab = BottomTab::Console;
         app.dev_hooks();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Some(gl) = &cc.gl {
+                use eframe::glow::HasContext;
+                // SAFETY: reading a string from the context eframe just made current
+                crate::crash::fact("graphics", unsafe { gl.get_parameter_string(eframe::glow::RENDERER) });
+            }
+            if app.ui.dialog.is_none() {
+                if let Some((path, text)) = crate::crash::dir().and_then(|d| crate::crash::take_new(&d)) {
+                    app.ui.dialog = Some(Dialog::CrashReport { path, text, welcome: !path_given_flag });
+                }
+            }
+        }
         if path_given_flag { } else if app.ui.dialog.is_none() {
             app.ui.dialog = Some(Dialog::Welcome);
         }
@@ -160,6 +173,12 @@ impl App {
                 prompt: true,
             })),
             Some("shortcuts") => self.ui.dialog = Some(Dialog::Shortcuts),
+            #[cfg(not(target_arch = "wasm32"))]
+            Some("crash") => {
+                if let Some((path, text)) = crate::crash::dir().and_then(|d| crate::crash::latest(&d)) {
+                    self.ui.dialog = Some(Dialog::CrashReport { path, text, welcome: false });
+                }
+            }
             Some("language") => self.ui.dialog = Some(Dialog::ChooseLanguage("c".into())),
             // `LVS_DIALOG=starter:<board id>` offers the starter project of that catalog board
             Some(d) if d.starts_with("starter:") => {
@@ -426,6 +445,12 @@ fn open_path(cx: &mut Cx, path: &std::path::Path) {
 }
 
 impl eframe::App for App {
+    // some platforms end the process without returning from `run_native`
+    #[cfg(not(target_arch = "wasm32"))]
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        crate::crash::finish();
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
@@ -465,6 +490,8 @@ impl eframe::App for App {
             }
             for e in s.log[self.ui.seen_log..].iter() {
                 self.ui.console.push(format!("{} · {}", if e.source == "mcp" { "AI" } else { &e.source }, e.message));
+                #[cfg(not(target_arch = "wasm32"))]
+                crate::crash::note(if e.source == "mcp" { "AI agent edit" } else { "edit by another source" });
                 self.ui.ai_pulse = now;
             }
             self.ui.seen_log = s.log.len();
@@ -484,6 +511,8 @@ impl eframe::App for App {
         let rev = cx.s.revision;
         if cx.ui.problems.0 != rev {
             cx.ui.problems = (rev, lvs_core::validate::validate(&cx.s.project));
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::crash::fact("project", project_size(&cx.s.project, rev));
         }
 
         shortcuts(&ctx, &mut cx);
@@ -622,6 +651,10 @@ impl eframe::App for App {
             let batch: Vec<Action> = std::mem::take(&mut acts);
             let mut cx = Cx { s: &mut *guard, ui: &mut self.ui, pv: &mut self.preview, set: &mut self.set, acts: &mut acts, now };
             for a in batch {
+                #[cfg(not(target_arch = "wasm32"))]
+                if !matches!(a, Action::Toast(..)) {
+                    crate::crash::note(&action_name(&a));
+                }
                 match a {
                     Action::Quit => quit = true,
                     Action::ToggleMcp => toggle_mcp = true,
@@ -655,6 +688,25 @@ impl eframe::App for App {
 // ---------------------------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------------------------
+
+/// What a crash report calls an action: its name, never its arguments (they can hold paths and project contents).
+#[cfg(not(target_arch = "wasm32"))]
+fn action_name(a: &Action) -> String {
+    match a {
+        Action::AddFromPalette { kind, .. } => format!("AddFromPalette {kind}"),
+        _ => format!("{a:?}").chars().take_while(|c| c.is_ascii_alphanumeric()).collect(),
+    }
+}
+
+/// How big the open project is (for crash reports).
+#[cfg(not(target_arch = "wasm32"))]
+fn project_size(p: &lvs_core::Project, revision: u64) -> String {
+    let mut widgets = 0;
+    for s in &p.screens {
+        s.walk(&mut |_, _| widgets += 1);
+    }
+    format!("{}x{}, {} screens, {widgets} widgets, {} assets, revision {revision}", p.display.width, p.display.height, p.screens.len(), p.assets.len())
+}
 
 fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
     match a {
@@ -733,6 +785,7 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
             } else {
                 match cx.s.save() {
                     Ok(p) => {
+                        crate::crash::note("saved");
                         cx.set.add_recent(&p);
                         cx.toast(format!("Saved {}", p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default()));
                         if let Some(pending) = cx.ui.after_save.take() {
@@ -752,6 +805,7 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 relocate_assets(cx, &path);
                 match cx.s.save_as(&path) {
                     Ok(_) => {
+                        crate::crash::note("saved");
                         cx.set.add_recent(&path);
                         cx.toast(format!("Saved {}", path.display()));
                         if let Some(pending) = cx.ui.after_save.take() {
@@ -862,6 +916,12 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
         Action::ToggleBottom => cx.set.bottom_open = !cx.set.bottom_open,
         Action::ShowMcp => cx.ui.dialog = Some(Dialog::Mcp),
         Action::ShowShortcuts => cx.ui.dialog = Some(Dialog::Shortcuts),
+        Action::ShowCrashReport => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some((path, text)) = crate::crash::dir().and_then(|d| crate::crash::latest(&d)) {
+                cx.ui.dialog = Some(Dialog::CrashReport { path, text, welcome: false });
+            }
+        }
         Action::ShowAbout => cx.ui.dialog = Some(Dialog::About),
         Action::ShowSettings(t) => cx.ui.dialog = Some(Dialog::ProjectSettings(t)),
         Action::Validate => {
@@ -1737,6 +1797,14 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
                 ui.close();
             }
             ui.separator();
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let any = crate::crash::dir().is_some_and(|d| crate::crash::latest(&d).is_some());
+                if theme::menu_item(ui, Some(icons::BUG), "Last crash report…", None, any).on_disabled_hover_text("LV Studio has not crashed on this computer").clicked() {
+                    cx.acts.push(Action::ShowCrashReport);
+                    ui.close();
+                }
+            }
             if theme::menu_item(ui, Some(icons::INFO), "About LV Studio", None, true).clicked() {
                 cx.acts.push(Action::ShowAbout);
                 ui.close();

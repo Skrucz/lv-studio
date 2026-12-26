@@ -74,6 +74,9 @@ pub enum Dialog {
     Mcp,
     Shortcuts,
     About,
+    /// A report of an earlier crash (desktop). `welcome`: show the welcome screen after it.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    CrashReport { path: PathBuf, text: String, welcome: bool },
     ConfirmDiscard(Box<Pending>),
     Welcome,
 }
@@ -321,6 +324,8 @@ pub enum Action {
     ShowMcp,
     ShowShortcuts,
     ShowAbout,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    ShowCrashReport,
     ShowSettings(SettingsTab),
     Validate,
     Quit,

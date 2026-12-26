@@ -229,6 +229,14 @@ fn export_and_display_options() {
     assert_eq!(s.session.lock().unwrap().project.export.esphome_sleep_s, 5);
     let (err, text) = call(&s, "set_export", json!({"esphome_sleep_s": 0}));
     assert!(!err && s.session.lock().unwrap().project.export.esphome_sleep_s == 0, "{text}");
+    let screen = s.session.lock().unwrap().project.screens[0].name.clone();
+    let (err, text) = call(&s, "set_export", json!({"esphome_offline_screen": screen}));
+    assert!(!err, "{text}");
+    assert_eq!(s.session.lock().unwrap().project.export.esphome_offline_screen, screen);
+    let (err, text) = call(&s, "set_export", json!({"esphome_offline_screen": "no_such_screen"}));
+    assert!(err && text.contains("no screen named"), "{text}");
+    let (err, text) = call(&s, "set_export", json!({"esphome_offline_screen": ""}));
+    assert!(!err && s.session.lock().unwrap().project.export.esphome_offline_screen.is_empty(), "{text}");
     for bad in [json!(-1), json!(3601), json!("5")] {
         let (err, text) = call(&s, "set_export", json!({"esphome_sleep_s": bad}));
         assert!(err && text.contains("0 to 3600"), "{bad}: {text}");

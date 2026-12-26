@@ -65,6 +65,15 @@ The editor checks the link as you type and shows a message for a malformed entit
 
 ## Recipes
 
+### Show a boot screen until Home Assistant is connected
+
+1. Add a screen (name it `boot`, say) with whatever the panel should show while it waits: a logo, a spinner, "Connecting…".
+2. Under **Project ▸ Export settings**, set **Offline screen** to that screen.
+3. If the project has a shared layer (navigation or status bar), select the boot screen and turn off **Shared layer ▸ Show on this screen** in the inspector.
+4. Export and upload. The device file needs Wi-Fi and `api:`.
+
+The panel starts on the boot screen. When Home Assistant connects it opens the first other screen in the project, and when the connection drops it returns to the boot screen until Home Assistant is back. It checks twice a second for a client that subscribes to states, so the ESPHome log viewer alone does not count. `preview.yaml` has no Home Assistant, so it starts on the first other screen.
+
 ### Show a sensor on a label
 
 1. With **Export as** set to ESPHome, add a **Label**.

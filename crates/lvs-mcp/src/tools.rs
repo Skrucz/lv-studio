@@ -115,7 +115,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("set_display", "Change the display: pass `board` (a catalog board id from list_boards, or \"custom\" for a custom display: clears stale custom hardware and, for catalog boards, applies the preset), `device` (a generic preset name from list_devices; clears board and hardware), or width/height/round/color_format (RGB565|RGB888|ARGB8888|XRGB8888; the preview renders in it)/dpi.", schema(json!({"board": {"type": "string"}, "device": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "round": {"type": "boolean"}, "color_format": {"type": "string"}, "dpi": {"type": "integer"}}), &[]), true, false),
         t("set_theme", "Configure the LVGL theme.", schema(json!({"name": {"type": "string"}, "kind": {"type": "string", "enum": ["default", "simple", "mono", "none"]}, "dark": {"type": "boolean"}, "primary": {"type": "string"}, "secondary": {"type": "string"}, "font": {"type": "string"}}), &[]), true, false),
         t("import_theme", "Import a theme bundle (.lvtheme JSON text or file): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Replaces the project's theme and merges its shared styles and assets, renaming colliding ones. Returns a summary of what was added, reused or renamed.", schema(json!({"path": {"type": "string", "description": "Path to a .lvtheme file"}, "json": {"type": "string", "description": "The bundle JSON text"}}), &[]), true, false),
-        t("set_export", "Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for, esphome_sleep_s = seconds without a touch before the ESPHome display sleeps, 0 = never, esphome_name = ESPHome device name: the export writes <name>.yaml and a hidden .<name>/ folder, empty = from the project name).", schema(json!({"lvgl_version": {"type": "string", "enum": lvs_core::compat::SUPPORTED}, "language": {"type": "string", "enum": ["c", "micropython", "circuitpython", "esphome"]}, "build_system": {"type": "string", "enum": ["cmake", "esp_idf", "none"]}, "lvgl_component": {"type": "string"}, "out_dir": {"type": "string"}, "prefix": {"type": "string"}, "lvgl_include": {"type": "string"}, "image_mode": {"type": "string"}, "file_prefix": {"type": "string"}, "split_screens": {"type": "boolean"}, "event_stubs": {"type": "boolean"}, "esphome_sleep_s": {"type": "integer", "minimum": 0, "maximum": 3600}, "esphome_name": {"type": "string"}}), &[]), true, false),
+        t("set_export", "Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for, esphome_sleep_s = seconds without a touch before the ESPHome display sleeps, 0 = never, esphome_offline_screen = screen an ESPHome display shows at start-up and while Home Assistant is not connected (the first other screen opens when it connects), empty = none, esphome_name = ESPHome device name: the export writes <name>.yaml and a hidden .<name>/ folder, empty = from the project name).", schema(json!({"lvgl_version": {"type": "string", "enum": lvs_core::compat::SUPPORTED}, "language": {"type": "string", "enum": ["c", "micropython", "circuitpython", "esphome"]}, "build_system": {"type": "string", "enum": ["cmake", "esp_idf", "none"]}, "lvgl_component": {"type": "string"}, "out_dir": {"type": "string"}, "prefix": {"type": "string"}, "lvgl_include": {"type": "string"}, "image_mode": {"type": "string"}, "file_prefix": {"type": "string"}, "split_screens": {"type": "boolean"}, "event_stubs": {"type": "boolean"}, "esphome_sleep_s": {"type": "integer", "minimum": 0, "maximum": 3600}, "esphome_offline_screen": {"type": "string"}, "esphome_name": {"type": "string"}}), &[]), true, false),
         t("create_component", "Turn a widget (and its subtree) into a reusable component; the widget becomes an instance.", schema(json!({"widget": widget_ref(), "name": {"type": "string"}}), &["widget", "name"]), true, false),
         t("instantiate_component", "Place an instance of a component.", with_patch(json!({"component": {"type": "string"}, "parent": widget_ref(), "index": {"type": "integer"}}), &["component"]), true, false),
         t("detach_component", "Replace a component instance with a plain copy of its widgets.", schema(json!({"widget": widget_ref()}), &["widget"]), true, false),
@@ -574,6 +574,16 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             Ok(serde_json::to_value(summary).unwrap_or_default())
         }
         "set_export" => {
+            let offline_screen = match args.get("esphome_offline_screen") {
+                None => None,
+                Some(v) => {
+                    let v = v.as_str().ok_or("esphome_offline_screen must be a screen name, or empty")?;
+                    if !v.is_empty() && !p.pages().any(|s| s.name == v) {
+                        return Err(format!("esphome_offline_screen: there is no screen named `{v}`"));
+                    }
+                    Some(v.to_string())
+                }
+            };
             let e = &mut p.export;
             if let Some(v) = opt_str(args, "out_dir") { e.out_dir = v.into() }
             if let Some(v) = opt_str(args, "prefix") {
@@ -600,6 +610,9 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
                     return Err("esphome_sleep_s must be an integer from 0 to 3600".into());
                 }
                 e.esphome_sleep_s = n as u32;
+            }
+            if let Some(v) = offline_screen {
+                e.esphome_offline_screen = v;
             }
             if let Some(v) = args.get("esphome_name") {
                 let v = v.as_str().ok_or("esphome_name must be a string")?;

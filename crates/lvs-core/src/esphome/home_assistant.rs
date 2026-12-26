@@ -35,6 +35,16 @@ fn action(action: &str, entity: &str) -> Y {
     ]))])
 }
 
+/// Shows the `offline` page while Home Assistant is not connected and `home` once it is. It polls rather than using
+/// `on_client_connected`, which fires before Home Assistant has subscribed (and also for the log viewer).
+pub(super) fn offline_screen(offline: &str, home: &str) -> Y {
+    let showing = || m(vec![("lvgl.page.is_showing", Y::P(offline.into()))]);
+    let show = |page: &str| m(vec![("lvgl.page.show", Y::P(page.into()))]);
+    let leave = branch(showing(), vec![show(home)], vec![]);
+    let enter = branch(m(vec![("not", showing())]), vec![show(offline)], vec![]);
+    m(vec![("interval", Y::P("500ms".into())), ("then", Y::L(vec![branch(connected(), vec![leave], vec![enter])]))])
+}
+
 /// A Home Assistant action that only runs while the ESPHome API is connected.
 pub(super) fn connected_action(service: &str, entity: &str) -> Y {
     branch(api_connected(), vec![action(service, entity)], vec![])

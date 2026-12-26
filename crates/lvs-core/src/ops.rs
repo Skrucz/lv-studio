@@ -357,6 +357,9 @@ pub fn rename_refs(p: &mut Project, old: &str, new: &str) {
     for c in p.components.iter_mut() {
         fix(&mut c.root, old, new);
     }
+    if p.export.esphome_offline_screen == old {
+        p.export.esphome_offline_screen = new.to_string();
+    }
     for a in p.animations.iter_mut() {
         if a.on_screen_load == old {
             a.on_screen_load = new.to_string();

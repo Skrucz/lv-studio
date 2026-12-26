@@ -316,6 +316,44 @@ fn esphome_button_taps_are_opt_in_and_keep_local_actions() {
     }
 }
 
+/// Issue 28: a screen that shows while Home Assistant is not connected.
+#[test]
+fn esphome_offline_screen_leads_until_home_assistant_connects() {
+    let mut p = templates::thermostat();
+    assert!(!p.to_json().contains("esphome_offline_screen"));
+    let home = p.pages().next().unwrap().name.clone();
+    let boot = lvs_core::ops::add_screen(&mut p, Some("boot")).unwrap();
+    p.export.esphome_offline_screen = "boot".into();
+    lvs_core::ops::rename_widget(&mut p, boot, "waiting").unwrap();
+    assert_eq!(p.export.esphome_offline_screen, "waiting", "renaming the screen keeps the setting");
+    let p = Project::from_json(&p.to_json()).unwrap();
+
+    let (files, warnings) = generate(&with_language(p.clone(), "esphome", "9.6"), None).unwrap();
+    assert!(!warnings.iter().any(|w| w.contains("offline screen")), "{warnings:?}");
+    let ui = text(&files, "ui.yaml");
+    // ESPHome shows the first page at start-up
+    let pages = &ui[ui.find("\n  pages:").unwrap()..];
+    assert!(pages.contains("pages:\n    - id: ui_waiting\n      skip: true\n"), "{pages}");
+    assert!(ui.contains("\ninterval:\n  - interval: 500ms\n"), "{ui}");
+    for part in ["state_subscription_only: true", "lvgl.page.is_showing: ui_waiting", "lvgl.page.show: ui_waiting", "\napi:"] {
+        assert!(ui.contains(part), "ui.yaml is missing `{part}`:\n{ui}");
+    }
+    assert!(ui.contains(&format!("lvgl.page.show: ui_{home}\n")), "{ui}");
+
+    // the preview on the computer has no Home Assistant: it starts on the first other screen and never leaves it
+    let preview = text(&files, "preview-ui.yaml");
+    assert!(!preview.contains("\napi:") && !preview.contains("\ninterval:") && !preview.contains("skip: true"), "{preview}");
+    let at = |id: &str| preview.find(&format!("\n    - id: ui_{id}\n")).unwrap_or_else(|| panic!("no page {id}:\n{preview}"));
+    assert!(at(&home) < at("waiting"));
+
+    // a screen that no longer exists is reported, not written
+    let mut gone = p.clone();
+    gone.export.esphome_offline_screen = "nope".into();
+    let (files, warnings) = generate(&with_language(gone, "esphome", "9.6"), None).unwrap();
+    assert!(warnings.iter().any(|w| w.contains("`nope` is not a screen")), "{warnings:?}");
+    assert!(!text(&files, "ui.yaml").contains("\ninterval:"));
+}
+
 #[test]
 fn esphome_files_and_structure() {
     let p = with_language(templates::thermostat(), "esphome", "9.6");
@@ -501,7 +539,7 @@ fn esphome_hardware_package_and_sleep() {
         "pclk_frequency: 12MHz",
         "hsync_pulse_width: 8",
         "vsync_back_porch: 10",
-        "init_sequence:\n      - [0x01]\n      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x10]\n      - [0xCD, 0x00]",
+        "init_sequence:\n      - 1\n      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x10]\n      - [0xCD, 0x00]",
         "red:\n        - GPIO11",
         "blue:\n        - GPIO4",
         "platform: gt911",

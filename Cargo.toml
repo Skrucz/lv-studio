@@ -23,7 +23,8 @@ opt-level = 2
 opt-level = 3
 lto = "thin"
 codegen-units = 8
-strip = true
+# keep function names, so the backtrace in a crash report can be read
+strip = "debuginfo"
 
 [profile.dev.package.lvgl-sys]
 opt-level = 2
