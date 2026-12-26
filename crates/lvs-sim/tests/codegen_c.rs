@@ -75,6 +75,11 @@ fn check_version(version: &str) {
     for k in ["chart", "line"] {
         ops::add_widget(&mut p, trend, k, None).unwrap();
     }
+    // names the preprocessor would expand
+    for name in ["NULL", "linux", "unix", "errno", "stdin", "stdout", "stderr", "_Bool", "__LINE__"] {
+        let l = ops::add_widget(&mut p, trend, "label", None).unwrap();
+        ops::rename_widget(&mut p, l, name).unwrap();
+    }
     ops::make_component(&mut p, trend, "trend").unwrap();
     ops::remove_widget(&mut p, trend).unwrap();
     ops::set_component_function(&mut p, "trend", true).unwrap();
@@ -138,6 +143,31 @@ fn check_version(version: &str) {
     }
     assert!(n > 5);
     assert!(failed.is_empty(), "LVGL {version}:\n{}", failed.join("\n"));
+    std::fs::remove_dir_all(&tmp).ok();
+}
+
+/// The generic CMake build picks up every `.c` in the folder, also one an earlier export left there.
+#[test]
+fn stale_component_sources_still_compile() {
+    let root = repo();
+    let tmp = std::env::temp_dir().join(format!("lvs_stale_test_{}", std::process::id()));
+    let mut p = templates::blank("Demo", 320, 240);
+    let screen = p.screens[0].id;
+    let id = ops::add_widget(&mut p, screen, "container", None).unwrap();
+    ops::make_component(&mut p, id, "row").unwrap();
+    ops::set_component_function(&mut p, "row", true).unwrap();
+    codegen::write_files(&codegen::generate(&p, None).unwrap().0, &tmp).unwrap();
+    ops::set_component_function(&mut p, "row", false).unwrap();
+    codegen::write_files(&codegen::generate(&p, None).unwrap().0, &tmp).unwrap();
+    let o = Command::new("cc")
+        .args(["-fsyntax-only", "-std=gnu11", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-cpp", "-DLV_CONF_INCLUDE_SIMPLE"])
+        .arg(format!("-I{}", root.join("third_party/lvgl").display()))
+        .arg(format!("-I{}", root.join("crates/lvgl-sys").display()))
+        .arg(format!("-I{}", tmp.display()))
+        .arg(tmp.join("ui_components.c"))
+        .output()
+        .unwrap();
+    assert!(o.status.success() && o.stderr.is_empty(), "{}", String::from_utf8_lossy(&o.stderr));
     std::fs::remove_dir_all(&tmp).ok();
 }
 

@@ -46,11 +46,13 @@ A variable's `kind` is `int`, `float` or `string`. A `float` has three decimal p
 A component with `export_function: true` (default `false`, omitted from the file when off) is also exported as a C function that creates one more copy of it at run time, as often as needed. `ui_components.h` / `ui_components.c` (included by `ui.h`) then have, for a component `<name>` and the export prefix `ui`:
 
 ```c
-typedef struct { lv_obj_t * root; /* one member per widget, chart series included */ } ui_<name>_t;
+typedef struct { lv_obj_t * root; /* and the other members, see below */ } ui_<name>_t;
 void ui_<name>_create(lv_obj_t * parent, ui_<name>_t * out);
 ```
 
 It works in the C export only; the MicroPython, CircuitPython and ESPHome exports skip it with a warning. Actions on the component's widgets are not part of the function (the export warns about each).
+
+The struct has one member per widget plus chart series, a styled drop-down's list and message box buttons; `root` is the component's root. The function uses the component's definition, so size, flag and style changes made on an instance on a screen are not in it. Variables bound in the component are shared by all copies; per-row values are set through the struct. `out` must not be NULL, and its pointers are invalid once that row (`out->root`) or its parent is deleted. With the prefix `ui`, a component named `anim_prop` is not exported (the export warns): `ui_anim_prop_t` is a type of `ui_helpers.h`.
 
 ## Theme and component bundles
 

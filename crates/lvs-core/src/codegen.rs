@@ -464,7 +464,20 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
 
     // ---- screens -----------------------------------------------------------------------
     for sc in &prog.screens {
-        let path = if p.export.split_screens { format!("screens/{}.c", sc.var) } else { format!("{}.c", sc.var) };
+        let mut path = if p.export.split_screens { format!("screens/{}.c", sc.var) } else { format!("{}.c", sc.var) };
+        // next to the other sources, a screen called `helpers`, `events` or `components` has the name of one of them
+        let other = |path: &str| files.iter().any(|f| f.path == path) || (!prog.components.is_empty() && path == "ui_components.c");
+        if other(&path) {
+            let taken = |path: &str| other(path) || prog.screens.iter().any(|s| format!("{}.c", s.var) == path);
+            let mut new = format!("{}_screen.c", sc.var);
+            let mut n = 2;
+            while taken(&new) {
+                new = format!("{}_screen_{n}.c", sc.var);
+                n += 1;
+            }
+            warnings.push(format!("screen `{}`: its file is written as {new}, because {path} is another file of the export", sc.name));
+            path = new;
+        }
         let mut c = banner(&path);
         let _ = writeln!(c, "#include \"{}ui.h\"\n", if p.export.split_screens { "../" } else { "" });
         for (g, ty) in &sc.globals {
@@ -498,7 +511,8 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
         let mut h = banner("ui_components.h");
         let _ = writeln!(h, "#ifndef UI_COMPONENTS_H\n#define UI_COMPONENTS_H\n\n#include \"{inc}\"\n\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n");
         let mut c = banner("ui_components.c");
-        let _ = writeln!(c, "#include \"ui.h\"");
+        // its own header too: a file left over after the last flag is turned off is still built by the CMake GLOB
+        let _ = writeln!(c, "#include \"ui.h\"\n#include \"ui_components.h\"");
         for comp in &prog.components {
             let fields: String = comp.fields.iter().map(|(f, ty)| format!("{ty} {f}; ")).collect();
             let signature = format!("void {0}_create(lv_obj_t * parent, {0}_t * out)", comp.var);
@@ -575,7 +589,7 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
     }
     if let Some(comp) = prog.components.first() {
         let v = &comp.var;
-        let _ = writeln!(readme, "\n## Components as functions\n\n`ui_components.h` has a function for each component exported that way. Call it after `{prefix}_init()`, as often as you need; every call creates new widgets below `parent` and stores their pointers in your struct:\n\n```c\n{v}_t row;\n{v}_create(parent, &row);\n```\n\nDelete a copy with `lv_obj_delete(row.root)`. Texts set at run time only show characters that the exported font has: add the ones you need to the font's `keep_chars`.");
+        let _ = writeln!(readme, "\n## Components as functions\n\n`ui_components.h` has a function for each component exported that way. Call it after `{prefix}_init()`, as often as you need; every call creates new widgets below `parent` and stores their pointers in your struct, which has one member per widget plus chart series, a styled drop-down's list and message box buttons:\n\n```c\n{v}_t row;\n{v}_create(parent, &row);\n```\n\n`out` must not be NULL, and its pointers are invalid once that row or its parent is deleted. Delete a copy with `lv_obj_delete(row.root)`.\n\nThe function uses the component's definition: size, flag and style changes made on an instance on a screen are not in it. Variables bound in the component are shared by all copies; set the values of one row through its struct. Texts set at run time only show characters that the exported font has: add the ones you need to the font's `keep_chars`.");
     }
     let _ = writeln!(readme, "\n## Required `lv_conf.h` settings\n");
     let _ = writeln!(readme, "This UI needs the following in your `lv_conf.h` (for ESP-IDF set the matching options in `idf.py menuconfig` under LVGL):\n");

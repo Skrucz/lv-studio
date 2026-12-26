@@ -49,6 +49,10 @@ const KEYWORDS: &[&str] = &[
     "unsigned", "using", "virtual", "void", "volatile", "wchar_t", "while", "xor", "xor_eq",
 ];
 
+/// Macros that `lvgl.h` or a GNU C compiler defines: the preprocessor would expand a member of that name. Names that
+/// start with `_` get a suffix too, as that is where the compiler's own macros live.
+const MACROS: &[&str] = &["NULL", "errno", "linux", "stderr", "stdin", "stdout", "unix"];
+
 /// Warnings for the exports that cannot make functions of components.
 pub(crate) fn c_only_components(p: &Project) -> Vec<String> {
     p.components.iter().filter(|c| c.export_function).map(|c| format!("component `{}`: export as a function works in C only", c.name)).collect()
@@ -583,6 +587,11 @@ impl<'a> Ctx<'a> {
             self.warnings.push(format!("component `{}` contains itself: it is not exported as a function", comp.name));
             return None;
         }
+        // `ui_helpers.h` has this type whatever the prefix is
+        if self.var(&comp.name) == "ui_anim_prop" {
+            self.warnings.push(format!("component `{}`: `ui_anim_prop_t` is a type of ui_helpers.h, it is not exported as a function; rename the component", comp.name));
+            return None;
+        }
         comp.root.walk(&mut |w, _| {
             self.expanded.insert(w.name.clone(), w.clone());
         });
@@ -624,7 +633,7 @@ impl<'a> Ctx<'a> {
         for ((var, ty), base) in results.iter().zip(&wanted) {
             let mut name = base.clone();
             let mut n = 2;
-            while KEYWORDS.contains(&name.as_str()) || fields.iter().any(|(f, _)| *f == name) || (name != *base && wanted.contains(&name)) {
+            while KEYWORDS.contains(&name.as_str()) || MACROS.contains(&name.as_str()) || (name == *base && name.starts_with('_')) || fields.iter().any(|(f, _)| *f == name) || (name != *base && wanted.contains(&name)) {
                 name = format!("{base}_{n}");
                 n += 1;
             }

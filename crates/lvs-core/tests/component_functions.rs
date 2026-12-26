@@ -264,3 +264,85 @@ fn set_unknown_component_fails() {
     let mut p = project();
     assert_eq!(ops::set_component_function(&mut p, "x", true).unwrap_err(), "unknown component `x`");
 }
+
+#[test]
+fn macro_names_get_a_suffix() {
+    let mut p = project();
+    let names = ["NULL", "linux", "unix", "errno", "stdin", "stdout", "stderr", "_Bool", "__LINE__"];
+    add_component(&mut p, "macros", &names.map(|n| ("label", n)));
+    ops::set_component_function(&mut p, "macros", true).unwrap();
+    let h = file(&generate(&p).0, "ui_components.h");
+    for n in names {
+        assert!(h.contains(&format!("lv_obj_t * {n}_2; ")), "{n}: {h}");
+        assert!(!h.contains(&format!("lv_obj_t * {n}; ")), "{n}: {h}");
+    }
+}
+
+#[test]
+fn component_named_like_a_helper_type_is_not_exported() {
+    let mut p = project();
+    add_component(&mut p, "anim_prop", &[("label", "text")]);
+    ops::set_component_function(&mut p, "anim_prop", true).unwrap();
+    let (files, warnings) = generate(&p);
+    assert!(!has(&files, "ui_components.h"));
+    assert_eq!(warnings, ["component `anim_prop`: `ui_anim_prop_t` is a type of ui_helpers.h, it is not exported as a function; rename the component"]);
+
+    // with another prefix there is no clash
+    p.export.prefix = "gui".into();
+    let (files, warnings) = generate(&p);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(file(&files, "ui_components.h").contains("} gui_anim_prop_t;"));
+}
+
+#[test]
+fn screen_files_do_not_overwrite_other_files() {
+    let mut p = project();
+    p.export.split_screens = false;
+    for name in ["helpers", "events", "components", "components_screen"] {
+        ops::add_screen(&mut p, Some(name)).unwrap();
+    }
+    // without a function there is no ui_components.c, so the screen keeps its name
+    let (files, warnings) = generate(&p);
+    assert!(file(&files, "ui_components.c").contains("void ui_components_screen_init(void)"));
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+
+    ops::set_component_function(&mut p, "zone_row", true).unwrap();
+    let (files, warnings) = generate(&p);
+    let mut paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    paths.sort_unstable();
+    let count = paths.len();
+    paths.dedup();
+    assert_eq!(paths.len(), count, "{paths:?}");
+    for (path, part) in [
+        ("ui_helpers.c", "void ui_state_toggle("),
+        ("ui_helpers_screen.c", "void ui_helpers_screen_init(void)"),
+        ("ui_events.c", "This file is yours"),
+        ("ui_events_screen.c", "void ui_events_screen_init(void)"),
+        ("ui_components.c", "void ui_zone_row_create("),
+        ("ui_components_screen.c", "void ui_components_screen_screen_init(void)"),
+        ("ui_components_screen_2.c", "void ui_components_screen_init(void)"),
+    ] {
+        assert!(file(&files, path).contains(part), "{path}: {part}");
+        assert!(file(&files, "CMakeLists.txt").contains("GLOB_RECURSE"));
+    }
+    assert!(warnings.iter().any(|w| w.contains("`components`") && w.contains("ui_components_screen_2.c")), "{warnings:?}");
+    assert_eq!(warnings.len(), 3, "{warnings:?}");
+}
+
+#[test]
+fn component_source_includes_its_header() {
+    let mut p = project();
+    ops::set_component_function(&mut p, "zone_row", true).unwrap();
+    // a file left over after the last flag is turned off is still built, and ui.h no longer declares its types
+    assert!(file(&generate(&p).0, "ui_components.c").contains("#include \"ui.h\"\n#include \"ui_components.h\"\n"));
+}
+
+#[test]
+fn readme_describes_the_function() {
+    let mut p = project();
+    ops::set_component_function(&mut p, "zone_row", true).unwrap();
+    let readme = file(&generate(&p).0, "README.md");
+    for part in ["chart series", "drop-down's list", "message box", "component's definition", "shared by all copies", "must not be NULL", "invalid once"] {
+        assert!(readme.contains(part), "{part}: {readme}");
+    }
+}
