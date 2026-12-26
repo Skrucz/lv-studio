@@ -1,3 +1,10 @@
+## LV Studio 0.8.3
+
+- New **Offline screen** setting for ESPHome (Project settings ▸ Code export): a boot screen that shows at start-up and while Home Assistant is not connected, then makes way for your first other screen.
+- Fixed ESPHome displays such as the ESP32-4848S040 not starting after a power cycle. The start-up table is now written as `- 1` instead of `- [0x01]`. Export again and reinstall your panel.
+- If LV Studio crashes, it now shows a report the next time it starts, also under **Help ▸ Last crash report**. It stays on your computer; please paste it into an issue so the crash can be fixed.
+- Thanks to @ageurtse for the reports!
+
 ## LV Studio 0.8.2
 
 - New **Float** variable type with up to three decimal places, so a button can step a value by 0.5 or 0.2. It works in the preview, in every export and with Home Assistant, where it can also write to an `input_number` or a climate temperature. In your own C code, use `ui_subject_set_float()` and `ui_subject_get_float()`.
