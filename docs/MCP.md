@@ -527,6 +527,24 @@ Rename a component. Its instances follow; they keep their own widget names.
 | `name` | string · required |  |
 | `new_name` | string · required |  |
 
+#### `set_component_function`
+
+Choose whether the C export also has a function that creates the component at run time. A flagged component is written to `ui_components.h` / `ui_components.c` (included by `ui.h`):
+
+```c
+typedef struct { lv_obj_t * root; /* and the other members, see below */ } ui_<name>_t;
+void ui_<name>_create(lv_obj_t * parent, ui_<name>_t * out);
+```
+
+`ui` is the export prefix. Every call creates a new copy below `parent` and stores the new pointers in `out`. C only: the MicroPython, CircuitPython and ESPHome exports skip it with a warning. Actions on the component's widgets are not part of the function (the export warns about each). `get_project` shows `export_function: true` on a flagged component, and `.lvcomp` bundles keep the flag.
+
+The struct has one member per widget plus chart series, a styled drop-down's list and message box buttons; `root` is the component's root. The function uses the component's definition, so size, flag and style changes made on an instance on a screen are not in it. Variables bound in the component are shared by all copies; per-row values are set through the struct. `out` must not be NULL, and its pointers are invalid once that row (`out->root`) or its parent is deleted. With the prefix `ui`, a component named `anim_prop` is not exported (the export warns): `ui_anim_prop_t` is a type of `ui_helpers.h`.
+
+| argument | | description |
+|---|---|---|
+| `name` | string · required | Component name |
+| `export_function` | boolean · required |  |
+
 #### `delete_component`
 
 Delete a component definition (instances are detached first).

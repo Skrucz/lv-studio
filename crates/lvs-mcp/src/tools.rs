@@ -120,6 +120,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("instantiate_component", "Place an instance of a component.", with_patch(json!({"component": {"type": "string"}, "parent": widget_ref(), "index": {"type": "integer"}}), &["component"]), true, false),
         t("detach_component", "Replace a component instance with a plain copy of its widgets.", schema(json!({"widget": widget_ref()}), &["widget"]), true, false),
         t("rename_component", "Rename a component. Its instances follow; they keep their own widget names.", schema(json!({"name": {"type": "string"}, "new_name": {"type": "string"}}), &["name", "new_name"]), true, false),
+        t("set_component_function", "Choose whether the C export also has a function that creates the component at run time, as often as needed: `void ui_<name>_create(lv_obj_t * parent, ui_<name>_t * out)` in ui_components.h/.c, where the struct holds the new widgets and `ui` is the export prefix. C only (other languages warn and skip it); actions on the component's widgets are not part of the function.", schema(json!({"name": {"type": "string", "description": "Component name (see get_project)"}, "export_function": {"type": "boolean"}}), &["name", "export_function"]), true, false),
         t("delete_component", "Delete a component definition (instances are detached first).", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
         t("import_component", "Import a component bundle (.lvcomp JSON text or file): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Adds the component (and the styles, variables, animations and assets it uses, renaming collisions) ready to instantiate. Returns a summary.", schema(json!({"path": {"type": "string", "description": "Path to a .lvcomp file"}, "json": {"type": "string", "description": "The bundle JSON text"}}), &[]), true, false),
     ];
@@ -663,6 +664,12 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             let name = str_arg(args, "name")?.to_string();
             let new = ops::rename_component(p, &name, str_arg(args, "new_name")?)?;
             Ok(json!({"name": new}))
+        }
+        "set_component_function" => {
+            let name = str_arg(args, "name")?;
+            let on = opt_bool(args, "export_function").ok_or("missing boolean argument `export_function`")?;
+            ops::set_component_function(p, name, on)?;
+            Ok(json!({"name": name, "export_function": on}))
         }
         "delete_component" => {
             let name = str_arg(args, "name")?.to_string();

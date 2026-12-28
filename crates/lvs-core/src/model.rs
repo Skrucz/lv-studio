@@ -785,6 +785,9 @@ pub struct Component {
     pub id: Id,
     pub name: String,
     pub root: Widget,
+    /// Also export the component as a C function that creates one more copy of it at run time (C export only).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub export_function: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]

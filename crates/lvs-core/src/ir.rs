@@ -124,6 +124,19 @@ pub struct ScreenProg {
     pub layer_state: Vec<Stmt>,
 }
 
+/// A component exported as a C function that creates it below any parent. Only the C printer uses it: the statements
+/// refer to the function's parameters (`parent`, `out->name`), so the simulator must not run them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ComponentProg {
+    pub name: String,
+    /// Prefixed name: the function is `<var>_create`, the struct `<var>_t`.
+    pub var: String,
+    pub stmts: Vec<Stmt>,
+    /// Members of the struct, one per call result: (name, C type).
+    #[serde(skip)]
+    pub fields: Vec<(String, &'static str)>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StyleDecl {
     pub var: String,
@@ -187,6 +200,9 @@ pub struct Program {
     #[serde(default)]
     pub style_sources: std::collections::BTreeMap<String, String>,
     pub screens: Vec<ScreenProg>,
+    /// Components exported as functions (C only).
+    #[serde(default)]
+    pub components: Vec<ComponentProg>,
     /// Names of user supplied C functions referenced from `call_function` actions.
     pub user_functions: Vec<String>,
     pub warnings: Vec<String>,
@@ -217,6 +233,9 @@ impl Program {
             for h in &s.handlers {
                 calls(&mut out, &h.body);
             }
+        }
+        for c in &self.components {
+            calls(&mut out, &c.stmts);
         }
         for s in &self.subjects {
             if let Some(t) = s.init.as_str() {

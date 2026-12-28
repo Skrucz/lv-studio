@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::assets;
 use crate::compat::{Lowered, Target};
-use crate::emit::build_program;
+use crate::emit::build_c_program;
 use crate::fontsub;
 use crate::ir::*;
 use crate::model::*;
@@ -246,7 +246,7 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
 
 /// The LVGL C sources, whatever `export.language` says.
 pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile>, Vec<String>), String> {
-    let prog = build_program(p);
+    let prog = build_c_program(p);
     let mut warnings = prog.warnings.clone();
     let mut files: Vec<GeneratedFile> = vec![];
     let prefix = prog.prefix.clone();
@@ -336,7 +336,11 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
     {
         let mut h = banner("ui.h");
         let _ = writeln!(h, "#ifndef UI_H\n#define UI_H\n\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n");
-        let _ = writeln!(h, "#include \"{inc}\"\n#include \"ui_helpers.h\"\n#include \"ui_events.h\"\n");
+        let _ = writeln!(h, "#include \"{inc}\"\n#include \"ui_helpers.h\"\n#include \"ui_events.h\"");
+        if !prog.components.is_empty() {
+            let _ = writeln!(h, "#include \"ui_components.h\"");
+        }
+        h.push('\n');
         let _ = writeln!(h, "#define {}_WIDTH  {}\n#define {}_HEIGHT {}\n", prefix.to_uppercase(), p.display.width, prefix.to_uppercase(), p.display.height);
         for sc in &prog.screens {
             let _ = writeln!(h, "/* Screen: {} */", sc.name);
@@ -460,7 +464,20 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
 
     // ---- screens -----------------------------------------------------------------------
     for sc in &prog.screens {
-        let path = if p.export.split_screens { format!("screens/{}.c", sc.var) } else { format!("{}.c", sc.var) };
+        let mut path = if p.export.split_screens { format!("screens/{}.c", sc.var) } else { format!("{}.c", sc.var) };
+        // next to the other sources, a screen called `helpers`, `events` or `components` has the name of one of them
+        let other = |path: &str| files.iter().any(|f| f.path == path) || (!prog.components.is_empty() && path == "ui_components.c");
+        if other(&path) {
+            let taken = |path: &str| other(path) || prog.screens.iter().any(|s| format!("{}.c", s.var) == path);
+            let mut new = format!("{}_screen.c", sc.var);
+            let mut n = 2;
+            while taken(&new) {
+                new = format!("{}_screen_{n}.c", sc.var);
+                n += 1;
+            }
+            warnings.push(format!("screen `{}`: its file is written as {new}, because {path} is another file of the export", sc.name));
+            path = new;
+        }
         let mut c = banner(&path);
         let _ = writeln!(c, "#include \"{}ui.h\"\n", if p.export.split_screens { "../" } else { "" });
         for (g, ty) in &sc.globals {
@@ -487,6 +504,26 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
         }
         let _ = writeln!(c, "}}");
         files.push(GeneratedFile::text(&path, c));
+    }
+
+    // ---- components exported as functions ------------------------------------------------
+    if !prog.components.is_empty() {
+        let mut h = banner("ui_components.h");
+        let _ = writeln!(h, "#ifndef UI_COMPONENTS_H\n#define UI_COMPONENTS_H\n\n#include \"{inc}\"\n\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n");
+        let mut c = banner("ui_components.c");
+        // its own header too: a file left over after the last flag is turned off is still built by the CMake GLOB
+        let _ = writeln!(c, "#include \"ui.h\"\n#include \"ui_components.h\"");
+        for comp in &prog.components {
+            let fields: String = comp.fields.iter().map(|(f, ty)| format!("{ty} {f}; ")).collect();
+            let signature = format!("void {0}_create(lv_obj_t * parent, {0}_t * out)", comp.var);
+            let _ = writeln!(h, "/* Component: {} */\ntypedef struct {{ {fields}}} {}_t;\n{signature};\n", comp.name, comp.var);
+            let _ = writeln!(c, "\n{signature}\n{{");
+            pr.stmts(&comp.stmts, "    ", false, &mut c);
+            let _ = writeln!(c, "}}");
+        }
+        let _ = writeln!(h, "#ifdef __cplusplus\n}}\n#endif\n\n#endif /* UI_COMPONENTS_H */");
+        files.push(GeneratedFile::text("ui_components.h", h));
+        files.push(GeneratedFile::text("ui_components.c", c));
     }
 
     // ---- build helpers -----------------------------------------------------------------
@@ -549,6 +586,10 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
             let r = target.subject_ref(&format!("{prefix}_var_<name>"));
             let _ = writeln!(readme, "\nFloat variables are integer subjects holding thousandths (three decimal places). Change them with `ui_subject_set_float({r}, value)` and read them with `ui_subject_get_float({r})` from `ui_helpers.h`; `lv_subject_set_int` would take 21500 for 21.5.");
         }
+    }
+    if let Some(comp) = prog.components.first() {
+        let v = &comp.var;
+        let _ = writeln!(readme, "\n## Components as functions\n\n`ui_components.h` has a function for each component exported that way. Call it after `{prefix}_init()`, as often as you need; every call creates new widgets below `parent` and stores their pointers in your struct, which has one member per widget plus chart series, a styled drop-down's list and message box buttons:\n\n```c\n{v}_t row;\n{v}_create(parent, &row);\n```\n\n`out` must not be NULL, and its pointers are invalid once that row or its parent is deleted. Delete a copy with `lv_obj_delete(row.root)`.\n\nThe function uses the component's definition: size, flag and style changes made on an instance on a screen are not in it. Variables bound in the component are shared by all copies; set the values of one row through its struct. Texts set at run time only show characters that the exported font has: add the ones you need to the font's `keep_chars`.");
     }
     let _ = writeln!(readme, "\n## Required `lv_conf.h` settings\n");
     let _ = writeln!(readme, "This UI needs the following in your `lv_conf.h` (for ESP-IDF set the matching options in `idf.py menuconfig` under LVGL):\n");
@@ -623,7 +664,7 @@ pub(crate) fn subset_font_bytes(a: &Asset, bytes: Vec<u8>, prog: &Program, warni
 pub fn required_options(p: &Project) -> Vec<String> {
     let Ok((files, _)) = generate_c(p, None) else { return vec![] };
     let target = Target::parse(&p.export.lvgl_version).unwrap_or_else(Target::latest);
-    required_lv_conf(p, &build_program(p), &files, &target).into_iter().map(|(n, _, _)| n).filter(|n| n.starts_with("LV_FONT_") || n.starts_with("LV_USE_")).collect()
+    required_lv_conf(p, &build_c_program(p), &files, &target).into_iter().map(|(n, _, _)| n).filter(|n| n.starts_with("LV_FONT_") || n.starts_with("LV_USE_")).collect()
 }
 
 /// The `lv_conf.h` options this project's generated code needs, as (name, value, reason).
@@ -640,6 +681,7 @@ fn required_lv_conf(p: &Project, prog: &Program, files: &[GeneratedFile], target
     for s in &p.screens {
         s.walk(&mut |w, _| has_qr |= w.kind == "qrcode");
     }
+    has_qr |= prog.components.iter().flat_map(|c| &c.stmts).any(|s| matches!(s, Stmt::Call(c) if c.func == "lv_qrcode_create"));
     if has_qr {
         out.push(("LV_USE_QRCODE".to_string(), "1".to_string(), "qrcode widget".to_string()));
     }

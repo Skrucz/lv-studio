@@ -1117,6 +1117,14 @@ fn components_tab(ui: &mut Ui, cx: &mut Cx) {
                     cx.acts.push(Action::ExportComponent(c.name.clone()));
                     ui.close();
                 }
+                let mark = if c.export_function { icons::CHECK } else { icons::CODE_XML };
+                if ui.button(format!("{mark}  Export as a function")).on_hover_text("The C export also gets a function that creates this component at run time").clicked() {
+                    cx.s.label_next_edit("Export component as a function");
+                    if let Err(e) = ops::set_component_function(&mut cx.s.project, &c.name, !c.export_function) {
+                        cx.toast_err(e);
+                    }
+                    ui.close();
+                }
                 ui.separator();
                 if ui.button(format!("{}  Delete component", icons::TRASH_2)).clicked() {
                     let ids: Vec<Id> = {
